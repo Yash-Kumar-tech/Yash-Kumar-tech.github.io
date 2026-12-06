@@ -1,0 +1,698 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { getCollection } from 'astro:content';
+import type { ReadingStatus } from '../data/reading';
+
+const readingEntries = await getCollection('reading');
+
+// Map entries to structured items
+const readingList = readingEntries.map((entry) => ({
+  id: entry.slug,
+  slug: entry.slug,
+  title: entry.data.title,
+  author: entry.data.author,
+  status: entry.data.status,
+  tags: entry.data.tags,
+  description: entry.data.description,
+  url: entry.data.url,
+  year: entry.data.year,
+  type: entry.data.type,
+  pubDate: entry.data.pubDate,
+  readingTime: entry.data.readingTime,
+  series: entry.data.series,
+}));
+
+// Sort order: Reading first, then To Read, then Read, then year descending, then series order ascending
+const statusPriority: Record<ReadingStatus, number> = {
+  'Reading': 1,
+  'To Read': 2,
+  'Read': 3,
+};
+
+const sortedList = [...readingList].sort((a, b) => {
+  const statusDiff = statusPriority[a.status] - statusPriority[b.status];
+  if (statusDiff !== 0) return statusDiff;
+  const yearDiff = (b.year || 0) - (a.year || 0);
+  if (yearDiff !== 0) return yearDiff;
+  if (a.series && b.series && a.series.name === b.series.name) {
+    return a.series.order - b.series.order;
+  }
+  return a.title.localeCompare(b.title);
+});
+
+// Compute status counts
+const totalCount = sortedList.length;
+const readingCount = sortedList.filter((item) => item.status === 'Reading').length;
+const toReadCount = sortedList.filter((item) => item.status === 'To Read').length;
+const readCount = sortedList.filter((item) => item.status === 'Read').length;
+
+// Compute tag counts and rank tags by frequency, then alphabetically
+const tagCounts = new Map<string, number>();
+sortedList.forEach((item) => {
+  item.tags.forEach((tag) => {
+    tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1);
+  });
+});
+
+const rankedTags = Array.from(tagCounts.entries())
+  .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+  .map(([tag]) => tag);
+
+// Curated primary topics (top 6 by frequency) + expandable secondary micro-tags
+const TOP_TAG_COUNT = 6;
+const primaryTags = rankedTags.slice(0, TOP_TAG_COUNT);
+const secondaryTags = rankedTags.slice(TOP_TAG_COUNT).sort((a, b) => a.localeCompare(b));
+---
+
+<BaseLayout
+  title="Reading List"
+  description="Curated reading list of books, research papers, and technical articles on Speech AI, Systems, and Machine Learning."
+>
+  <div class="space-y-8">
+    <!-- Header -->
+    <header class="mb-6">
+      <h1 class="text-3xl font-medium tracking-tight text-neutral-900 dark:text-neutral-100 mb-3">
+        reading
+      </h1>
+      <p class="text-sm sm:text-base text-neutral-600 dark:text-neutral-400 leading-relaxed">
+        A personal log of research papers, books, and technical articles on Speech AI, systems programming, and machine learning that I am actively reading, planning to read, or have completed.
+      </p>
+    </header>
+
+    <!-- Search & Filter Controls -->
+    <div class="space-y-4 pb-4 border-b border-neutral-100 dark:border-neutral-900">
+      <!-- Search Bar -->
+      <div class="relative">
+        <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-neutral-400 dark:text-neutral-500">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            class="h-4 w-4"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+          </svg>
+        </div>
+        <input
+          type="text"
+          id="reading-search-input"
+          placeholder="Search titles, authors, notes, or topics (e.g. #transformers, systems)..."
+          class="w-full pl-9 pr-9 py-2 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-900/50 text-sm text-neutral-900 dark:text-neutral-100 placeholder-neutral-400 dark:placeholder-neutral-500 focus:outline-none focus:border-neutral-400 dark:focus:border-neutral-600 focus:bg-white dark:focus:bg-neutral-900 transition-colors"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button
+          type="button"
+          id="search-clear-btn"
+          class="hidden absolute inset-y-0 right-0 pr-3 flex items-center text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 cursor-pointer"
+          title="Clear search"
+          aria-label="Clear search"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Status Filter Tabs -->
+      <div class="flex flex-wrap items-center gap-x-2 gap-y-2 text-xs sm:text-sm font-mono" id="status-filter-bar">
+        <span class="text-neutral-400 dark:text-neutral-600 uppercase text-[11px] tracking-wider select-none mr-1">
+          status:
+        </span>
+        <button
+          type="button"
+          data-status="all"
+          class="status-btn text-neutral-900 dark:text-neutral-100 font-semibold underline underline-offset-4 decoration-neutral-900 dark:decoration-neutral-100 cursor-pointer transition-colors"
+        >
+          all <span class="text-[11px] text-neutral-400 dark:text-neutral-500 font-normal">({totalCount})</span>
+        </button>
+        <button
+          type="button"
+          data-status="reading"
+          class="status-btn text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100 cursor-pointer transition-colors"
+        >
+          reading <span class="text-[11px] text-neutral-400 dark:text-neutral-500 font-normal">({readingCount})</span>
+        </button>
+        <button
+          type="button"
+          data-status="to read"
+          class="status-btn text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100 cursor-pointer transition-colors"
+        >
+          to read <span class="text-[11px] text-neutral-400 dark:text-neutral-500 font-normal">({toReadCount})</span>
+        </button>
+        <button
+          type="button"
+          data-status="read"
+          class="status-btn text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100 cursor-pointer transition-colors"
+        >
+          read <span class="text-[11px] text-neutral-400 dark:text-neutral-500 font-normal">({readCount})</span>
+        </button>
+      </div>
+
+      <!-- Curated Top Tags Bar + Expandable Micro-Tags Drawer -->
+      <div class="space-y-2 text-xs font-mono" id="tag-filter-section">
+        <!-- Primary Row (Curated Topics) -->
+        <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1.5" id="primary-tag-bar">
+          <span class="text-neutral-400 dark:text-neutral-600 uppercase text-[11px] tracking-wider select-none mr-1">
+            topics:
+          </span>
+          <button
+            type="button"
+            data-tag="all"
+            class="tag-filter-btn text-neutral-900 dark:text-neutral-100 font-semibold underline underline-offset-4 decoration-neutral-900 dark:decoration-neutral-100 cursor-pointer transition-colors"
+          >
+            all
+          </button>
+          {
+            primaryTags.map((tag) => (
+              <button
+                type="button"
+                data-tag={tag}
+                class="tag-filter-btn text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100 cursor-pointer transition-colors"
+              >
+                #{tag.toLowerCase().replace(/\s+/g, '-')}
+                <span class="text-[10px] text-neutral-400 dark:text-neutral-600 font-normal">
+                  ({tagCounts.get(tag)})
+                </span>
+              </button>
+            ))
+          }
+          {
+            secondaryTags.length > 0 && (
+              <button
+                type="button"
+                id="toggle-more-tags-btn"
+                class="inline-flex items-center gap-1 text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100 cursor-pointer transition-colors px-2 py-0.5 rounded border border-neutral-200 dark:border-neutral-800 hover:border-neutral-300 dark:hover:border-neutral-700 bg-neutral-50/60 dark:bg-neutral-900/60 text-[11px]"
+                aria-expanded="false"
+              >
+                <span id="more-tags-text">+{secondaryTags.length} more</span>
+                <svg
+                  id="more-tags-icon"
+                  class="w-3 h-3 transition-transform duration-200"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                </svg>
+              </button>
+            )
+          }
+        </div>
+
+        <!-- Secondary Drawer (Granular Micro-Tags) -->
+        {
+          secondaryTags.length > 0 && (
+            <div
+              id="more-tags-drawer"
+              class="hidden pt-2 pl-0 sm:pl-12 flex flex-wrap items-center gap-x-2 gap-y-1.5 border-t border-neutral-100 dark:border-neutral-900/60"
+            >
+              <span class="text-neutral-400 dark:text-neutral-600 uppercase text-[10px] tracking-wider select-none mr-1">
+                more:
+              </span>
+              {secondaryTags.map((tag) => (
+                <button
+                  type="button"
+                  data-tag={tag}
+                  class="tag-filter-btn text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100 cursor-pointer transition-colors"
+                >
+                  #{tag.toLowerCase().replace(/\s+/g, '-')}
+                  <span class="text-[10px] text-neutral-400 dark:text-neutral-600 font-normal">
+                    ({tagCounts.get(tag)})
+                  </span>
+                </button>
+              ))}
+            </div>
+          )
+        }
+      </div>
+
+      <!-- Active Filter Status Indicator -->
+      <div id="filter-status-indicator" class="hidden pt-2 text-xs font-mono text-neutral-500 dark:text-neutral-400 flex items-center justify-between border-t border-neutral-100/80 dark:border-neutral-900/80">
+        <span id="filter-summary-text">
+          Showing <span id="filtered-count" class="font-medium text-neutral-900 dark:text-neutral-100">{totalCount}</span> of {totalCount} items
+        </span>
+        <button
+          type="button"
+          id="clear-all-filters-btn"
+          class="hover:text-neutral-900 dark:hover:text-neutral-100 underline cursor-pointer"
+        >
+          clear all filters
+        </button>
+      </div>
+    </div>
+
+    <!-- Reading List Items -->
+    <div class="divide-y divide-neutral-100 dark:divide-neutral-900/80" id="reading-list-container">
+      {
+        sortedList.map((item) => {
+          const tagsJson = JSON.stringify(item.tags);
+          const searchableText = `${item.title} ${item.author} ${item.description || ''} ${item.tags.join(' ')} ${item.status} ${item.type || ''} ${item.series?.name || ''}`.toLowerCase();
+
+          return (
+            <article
+              class="reading-item py-5 transition-opacity duration-150"
+              data-status={item.status.toLowerCase()}
+              data-tags={tagsJson}
+              data-search={searchableText}
+            >
+              {item.series && (
+                <div class="mb-1 flex items-center gap-1.5 text-[11px] font-mono text-neutral-400 dark:text-neutral-500">
+                  <span class="uppercase tracking-wider">Part {item.series.order}</span>
+                  <span>•</span>
+                  <span>{item.series.name}</span>
+                </div>
+              )}
+              <!-- Title and Status Row -->
+              <div class="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-2 mb-1.5">
+                <h3 class="text-base sm:text-lg font-medium text-neutral-900 dark:text-neutral-100 leading-snug">
+                  <a
+                    href={`/reading/${item.slug}`}
+                    class="hover:underline text-neutral-900 dark:text-neutral-100 group"
+                  >
+                    <span>{item.title}</span>
+                  </a>
+                </h3>
+
+                <!-- Status Badge -->
+                <div class="shrink-0">
+                  {item.status === 'Reading' && (
+                    <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-mono font-medium bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20">
+                      <span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                      Reading
+                    </span>
+                  )}
+                  {item.status === 'To Read' && (
+                    <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-mono font-medium bg-neutral-500/10 text-neutral-600 dark:text-neutral-400 border border-neutral-500/20">
+                      <span class="w-1.5 h-1.5 rounded-full border border-neutral-400 dark:border-neutral-500" />
+                      To Read
+                    </span>
+                  )}
+                  {item.status === 'Read' && (
+                    <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-mono font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+                      <span class="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                      Read
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <!-- Author & Metadata Row -->
+              <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-mono text-neutral-500 dark:text-neutral-400">
+                <span>by {item.author}</span>
+                {item.year && (
+                  <>
+                    <span>•</span>
+                    <span>{item.year}</span>
+                  </>
+                )}
+                {item.type && (
+                  <>
+                    <span>•</span>
+                    <span class="text-[11px] uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
+                      {item.type}
+                    </span>
+                  </>
+                )}
+              </div>
+
+              <!-- Description -->
+              {item.description && (
+                <p class="text-sm text-neutral-600 dark:text-neutral-400 mt-2 leading-relaxed">
+                  {item.description}
+                </p>
+              )}
+
+              <!-- Clickable Tags & Action Links -->
+              <div class="flex flex-wrap items-center justify-between gap-2.5 mt-2.5 text-xs font-mono">
+                <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-neutral-400 dark:text-neutral-500">
+                  {item.tags.map((tag) => (
+                    <button
+                      type="button"
+                      class="reading-inline-tag-btn cursor-pointer hover:text-neutral-800 dark:hover:text-neutral-200 transition-colors"
+                      data-tag={tag}
+                    >
+                      #{tag.toLowerCase().replace(/\s+/g, '-')}
+                    </button>
+                  ))}
+                </div>
+
+                <div class="flex items-center gap-3 shrink-0">
+                  {item.url && (
+                    <a
+                      href={item.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100 transition-colors inline-flex items-center gap-0.5"
+                    >
+                      <span>source</span>
+                      <span class="text-[11px]">↗</span>
+                    </a>
+                  )}
+                  <a
+                    href={`/reading/${item.slug}`}
+                    class="text-neutral-800 dark:text-neutral-200 hover:underline font-medium inline-flex items-center gap-0.5"
+                  >
+                    <span>notes</span>
+                    <span>→</span>
+                  </a>
+                </div>
+              </div>
+            </article>
+          );
+        })
+      }
+    </div>
+
+    <!-- Empty State -->
+    <div id="no-reading-items" class="hidden text-center py-12 text-neutral-500 dark:text-neutral-400">
+      <p class="text-sm">No items found matching your search and filter criteria.</p>
+      <button
+        type="button"
+        id="empty-reset-filters-btn"
+        class="mt-2 text-xs font-mono underline hover:text-neutral-900 dark:hover:text-neutral-100 cursor-pointer"
+      >
+        reset all filters
+      </button>
+    </div>
+  </div>
+</BaseLayout>
+
+<script is:inline>
+  function setupReadingList() {
+    const searchInput = document.getElementById('reading-search-input');
+    const searchClearBtn = document.getElementById('search-clear-btn');
+    const statusButtons = document.querySelectorAll('.status-btn');
+    const tagButtons = document.querySelectorAll('.tag-filter-btn');
+    const inlineTagButtons = document.querySelectorAll('.reading-inline-tag-btn');
+    const items = document.querySelectorAll('.reading-item');
+    const statusIndicator = document.getElementById('filter-status-indicator');
+    const summaryText = document.getElementById('filter-summary-text');
+    const countEl = document.getElementById('filtered-count');
+    const clearAllBtn = document.getElementById('clear-all-filters-btn');
+    const emptyResetBtn = document.getElementById('empty-reset-filters-btn');
+    const emptyMessage = document.getElementById('no-reading-items');
+
+    const toggleMoreBtn = document.getElementById('toggle-more-tags-btn');
+    const moreTagsDrawer = document.getElementById('more-tags-drawer');
+    const moreTagsText = document.getElementById('more-tags-text');
+    const moreTagsIcon = document.getElementById('more-tags-icon');
+
+    const secondaryTagCount = moreTagsDrawer ? moreTagsDrawer.querySelectorAll('.tag-filter-btn').length : 0;
+    let isDrawerOpen = false;
+
+    function setDrawerState(open) {
+      isDrawerOpen = open;
+      if (!moreTagsDrawer) return;
+
+      if (open) {
+        moreTagsDrawer.classList.remove('hidden');
+        if (toggleMoreBtn) toggleMoreBtn.setAttribute('aria-expanded', 'true');
+        if (moreTagsText) moreTagsText.textContent = 'fewer tags';
+        if (moreTagsIcon) moreTagsIcon.classList.add('rotate-180');
+      } else {
+        moreTagsDrawer.classList.add('hidden');
+        if (toggleMoreBtn) toggleMoreBtn.setAttribute('aria-expanded', 'false');
+        if (moreTagsText) moreTagsText.textContent = `+${secondaryTagCount} more`;
+        if (moreTagsIcon) moreTagsIcon.classList.remove('rotate-180');
+      }
+    }
+
+    if (toggleMoreBtn) {
+      toggleMoreBtn.addEventListener('click', () => {
+        setDrawerState(!isDrawerOpen);
+      });
+    }
+
+    let currentSearch = '';
+    let currentStatus = 'all';
+    let currentTag = 'all';
+
+    function applyFilters(updateUrl = true) {
+      const q = currentSearch.trim().toLowerCase();
+      const statusFilter = currentStatus.toLowerCase();
+      const tagFilter = currentTag.toLowerCase();
+      let visibleCount = 0;
+
+      // If active tag is inside secondary drawer, auto-open the drawer
+      if (moreTagsDrawer && tagFilter !== 'all') {
+        const isInsideDrawer = Array.from(moreTagsDrawer.querySelectorAll('.tag-filter-btn')).some(
+          (btn) => (btn.getAttribute('data-tag') || '').toLowerCase() === tagFilter
+        );
+        if (isInsideDrawer && !isDrawerOpen) {
+          setDrawerState(true);
+        }
+      }
+
+      // Toggle search clear button
+      if (searchClearBtn) {
+        if (q.length > 0) {
+          searchClearBtn.classList.remove('hidden');
+        } else {
+          searchClearBtn.classList.add('hidden');
+        }
+      }
+
+      // Update status buttons UI
+      statusButtons.forEach((btn) => {
+        const btnStatus = (btn.getAttribute('data-status') || '').toLowerCase();
+        const isActive = btnStatus === statusFilter;
+
+        if (isActive) {
+          btn.classList.add(
+            'text-neutral-900',
+            'dark:text-neutral-100',
+            'font-semibold',
+            'underline',
+            'underline-offset-4',
+            'decoration-neutral-900',
+            'dark:decoration-neutral-100'
+          );
+          btn.classList.remove('text-neutral-500', 'dark:text-neutral-400', 'font-normal');
+        } else {
+          btn.classList.remove(
+            'text-neutral-900',
+            'dark:text-neutral-100',
+            'font-semibold',
+            'underline',
+            'underline-offset-4',
+            'decoration-neutral-900',
+            'dark:decoration-neutral-100'
+          );
+          btn.classList.add('text-neutral-500', 'dark:text-neutral-400');
+        }
+      });
+
+      // Update tag buttons UI
+      tagButtons.forEach((btn) => {
+        const btnTag = (btn.getAttribute('data-tag') || '').toLowerCase();
+        const isActive = btnTag === tagFilter;
+
+        if (isActive) {
+          btn.classList.add(
+            'text-neutral-900',
+            'dark:text-neutral-100',
+            'font-semibold',
+            'underline',
+            'underline-offset-4',
+            'decoration-neutral-900',
+            'dark:decoration-neutral-100'
+          );
+          btn.classList.remove('text-neutral-500', 'dark:text-neutral-400', 'font-normal');
+        } else {
+          btn.classList.remove(
+            'text-neutral-900',
+            'dark:text-neutral-100',
+            'font-semibold',
+            'underline',
+            'underline-offset-4',
+            'decoration-neutral-900',
+            'dark:decoration-neutral-100'
+          );
+          btn.classList.add('text-neutral-500', 'dark:text-neutral-400');
+        }
+      });
+
+      // Filter each reading item
+      items.forEach((item) => {
+        const itemStatus = (item.getAttribute('data-status') || '').toLowerCase();
+        const itemSearch = item.getAttribute('data-search') || '';
+        const itemTags = JSON.parse(item.getAttribute('data-tags') || '[]').map((t) =>
+          t.toLowerCase()
+        );
+
+        // Status match
+        const statusMatches = statusFilter === 'all' || itemStatus === statusFilter;
+
+        // Tag match
+        const tagMatches = tagFilter === 'all' || itemTags.includes(tagFilter);
+
+        // Search match
+        const searchMatches = !q || itemSearch.includes(q);
+
+        if (statusMatches && tagMatches && searchMatches) {
+          item.classList.remove('hidden');
+          visibleCount++;
+        } else {
+          item.classList.add('hidden');
+        }
+      });
+
+      // Update Status indicator
+      const hasActiveFilters = q.length > 0 || statusFilter !== 'all' || tagFilter !== 'all';
+      if (statusIndicator && summaryText && countEl) {
+        if (hasActiveFilters) {
+          statusIndicator.classList.remove('hidden');
+          countEl.textContent = String(visibleCount);
+
+          const parts = [];
+          if (q) parts.push(`"${q}"`);
+          if (statusFilter !== 'all') parts.push(`status: ${statusFilter}`);
+          if (tagFilter !== 'all') parts.push(`#${tagFilter}`);
+
+          summaryText.innerHTML = `Showing <span class="font-medium text-neutral-900 dark:text-neutral-100">${visibleCount}</span> results for <span class="text-neutral-900 dark:text-neutral-100 font-medium">${parts.join(', ')}</span>`;
+        } else {
+          statusIndicator.classList.add('hidden');
+        }
+      }
+
+      // Toggle empty state
+      if (emptyMessage) {
+        if (visibleCount === 0) {
+          emptyMessage.classList.remove('hidden');
+        } else {
+          emptyMessage.classList.add('hidden');
+        }
+      }
+
+      // Update URL parameters
+      if (updateUrl) {
+        const url = new URL(window.location.href);
+        if (q) {
+          url.searchParams.set('q', q);
+        } else {
+          url.searchParams.delete('q');
+        }
+
+        if (statusFilter !== 'all') {
+          url.searchParams.set('status', statusFilter);
+        } else {
+          url.searchParams.delete('status');
+        }
+
+        if (tagFilter !== 'all') {
+          url.searchParams.set('tag', tagFilter);
+        } else {
+          url.searchParams.delete('tag');
+        }
+
+        window.history.pushState({}, '', url.toString());
+      }
+    }
+
+    // Search input listener
+    if (searchInput) {
+      searchInput.addEventListener('input', (e) => {
+        currentSearch = e.target.value;
+        applyFilters(true);
+      });
+    }
+
+    // Search clear button
+    if (searchClearBtn) {
+      searchClearBtn.addEventListener('click', () => {
+        currentSearch = '';
+        if (searchInput) {
+          searchInput.value = '';
+          searchInput.focus();
+        }
+        applyFilters(true);
+      });
+    }
+
+    // Status filter buttons
+    statusButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const selected = btn.getAttribute('data-status') || 'all';
+        currentStatus = selected;
+        applyFilters(true);
+      });
+    });
+
+    // Tag filter bar buttons
+    tagButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const selected = btn.getAttribute('data-tag') || 'all';
+        currentTag = selected;
+        applyFilters(true);
+      });
+    });
+
+    // Inline tags click events
+    inlineTagButtons.forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        const tag = btn.getAttribute('data-tag');
+        if (tag) {
+          currentTag = tag;
+          applyFilters(true);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      });
+    });
+
+    // Reset / Clear all filters
+    function resetAll() {
+      currentSearch = '';
+      currentStatus = 'all';
+      currentTag = 'all';
+      if (searchInput) {
+        searchInput.value = '';
+      }
+      applyFilters(true);
+    }
+
+    if (clearAllBtn) {
+      clearAllBtn.addEventListener('click', resetAll);
+    }
+    if (emptyResetBtn) {
+      emptyResetBtn.addEventListener('click', resetAll);
+    }
+
+    // Read initial URL params
+    const params = new URLSearchParams(window.location.search);
+    const initialQ = params.get('q');
+    const initialStatus = params.get('status');
+    const initialTag = params.get('tag');
+
+    if (initialQ) {
+      currentSearch = initialQ;
+      if (searchInput) searchInput.value = initialQ;
+    }
+    if (initialStatus) {
+      currentStatus = initialStatus;
+    }
+    if (initialTag) {
+      currentTag = initialTag;
+    }
+
+    applyFilters(false);
+
+    // Browser navigation (popstate)
+    window.addEventListener('popstate', () => {
+      const p = new URLSearchParams(window.location.search);
+      currentSearch = p.get('q') || '';
+      currentStatus = p.get('status') || 'all';
+      currentTag = p.get('tag') || 'all';
+      if (searchInput) {
+        searchInput.value = currentSearch;
+      }
+      applyFilters(false);
+    });
+  }
+
+  setupReadingList();
+  document.addEventListener('astro:after-swap', setupReadingList);
+</script>

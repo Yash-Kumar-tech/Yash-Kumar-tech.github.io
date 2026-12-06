@@ -1,0 +1,58 @@
+---
+import { getCollection, type CollectionEntry } from 'astro:content';
+import ReadingNoteLayout from '../../layouts/ReadingNoteLayout.astro';
+
+export async function getStaticPaths() {
+  const entries = await getCollection('reading');
+  return entries.map((entry) => {
+    const seriesPosts = entry.data.series
+      ? entries
+          .filter((e) => e.data.series?.name === entry.data.series?.name)
+          .sort((a, b) => (a.data.series?.order ?? 0) - (b.data.series?.order ?? 0))
+          .map((e) => ({
+            title: e.data.title,
+            slug: e.slug,
+            order: e.data.series!.order,
+            status: e.data.status,
+          }))
+      : [];
+
+    return {
+      params: { slug: entry.slug },
+      props: { entry, seriesPosts },
+    };
+  });
+}
+
+interface SeriesPostItem {
+  title: string;
+  slug: string;
+  order: number;
+  status?: 'To Read' | 'Reading' | 'Read';
+}
+
+interface Props {
+  entry: CollectionEntry<'reading'>;
+  seriesPosts: SeriesPostItem[];
+}
+
+const { entry, seriesPosts } = Astro.props;
+const { Content } = await entry.render();
+---
+
+<ReadingNoteLayout
+  title={entry.data.title}
+  author={entry.data.author}
+  status={entry.data.status}
+  tags={entry.data.tags}
+  description={entry.data.description}
+  url={entry.data.url}
+  year={entry.data.year}
+  type={entry.data.type}
+  pubDate={entry.data.pubDate}
+  readingTime={entry.data.readingTime}
+  series={entry.data.series}
+  seriesPosts={seriesPosts}
+>
+  <Content />
+</ReadingNoteLayout>

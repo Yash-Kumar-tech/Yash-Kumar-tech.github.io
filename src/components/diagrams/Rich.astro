@@ -1,0 +1,9 @@
+---
+/** Renders text with `_x` / `_{xy}` subscripts as <tspan>s. Use inside an SVG <text>. */
+import { richSegments } from './geometry';
+interface Props {
+  text: string;
+}
+const segs = richSegments(Astro.props.text);
+---
+{segs.map((s) => <tspan dy={s.dy || undefined} font-size={s.sub ? '0.72em' : undefined}>{s.t}</tspan>)}

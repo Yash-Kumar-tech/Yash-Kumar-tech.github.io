@@ -47,4 +47,26 @@ const publications = defineCollection({
   }),
 });
 
-export const collections = { blog, publications };
+const reading = defineCollection({
+  type: 'content',
+  schema: z.object({
+    title: z.string(),
+    author: z.string(),
+    status: z.enum(['To Read', 'Reading', 'Read']),
+    tags: z.array(z.string()).default([]),
+    description: z.string().optional(),
+    url: z.string().optional(),
+    year: z.number().optional(),
+    type: z.enum(['Paper', 'Book', 'Article']).default('Paper'),
+    pubDate: z.coerce.date().optional(),
+    readingTime: z.string().optional(),
+    series: z
+      .object({
+        name: z.string(),
+        order: z.number(),
+      })
+      .optional(),
+  }),
+});
+
+export const collections = { blog, publications, reading };

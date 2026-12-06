@@ -20,3 +20,12 @@ pnpm-debug.log*
 
 # Windows thumbnail cache
 Thumbs.db
+
+# Local-only blog & reading drafts (kept locally, not pushed to GitHub)
+src/content/blog/2026-11-neural-thickets.mdx
+src/content/reading/jepa.mdx
+src/content/reading/looped-transformers.mdx
+src/content/reading/neural-thickets.mdx
+src/content/reading/robot-learning/03-robot-rl.mdx
+src/content/reading/robot-learning/04-robot-imitation-learning.mdx
+src/content/reading/robot-learning/05-generalist-robot-policies.mdx

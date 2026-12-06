@@ -1,0 +1,251 @@
+---
+title: "Part 1: Introduction & LeRobotDataset"
+author: "Francesco Capuano, Caroline Pascal, Adil Zouitine, Thomas Wolf, Michel Aractingi"
+status: "Read"
+tags: ["Robotics", "LeRobot", "Datasets"]
+description: "Section 1 of Robot Learning: A Tutorial — how Hugging Face's lerobot standardizes large-scale multimodal robotics datasets for PyTorch."
+url: "https://arxiv.org/abs/2510.12403"
+year: 2025
+type: "Paper"
+pubDate: 2026-12-02
+readingTime: "6 min read"
+series:
+  name: "Robot Learning: A Tutorial (LeRobot)"
+  order: 1
+---
+
+In NLP and computer vision, foundation models emerged once researchers could train end-to-end on massive, standardized web corpora. 
+Robotics has historically lacked that equivalent: hardware is heterogeneous, sensorimotor streams mix high-frequency proprioception with heavy video, and every lab tends to invent its own data format.
+
+[Robot Learning: A Tutorial](https://arxiv.org/abs/2510.12403) addresses this gap through **`lerobot`**, Hugging Face's open-source library for end-to-end robotics. Rather than treating data collection, policy training, and deployment as disconnected scripts, `lerobot` unifies them around a shared hardware abstraction and a standardized dataset format.
+
+## 1.1 The end-to-end stack
+Robotics is an inherently multidisciplinary field, requiring a wide range of expertise in both software and hardware. `lerobot` unifies five parts of the robotics workflow:
+- **Wide support**: Supports many openly available robotic platforms for manipulation, locomotion and even whole-body control.
+- **Unified hardware config**: Provides a unified, low-level read/write interface for robot configurations, making it easy to extend support to other platforms with relatively low effort.
+- **Standardized Data format**: The library introduces `LeRobotDataset`, a native robotics dataset format, in use by the community to efficiently record and share datasets.
+- **RL & BC**: Ships efficient PyTorch implementations of many SOTA algorithms in robot learning: mainly based on Reinforcement Learning (RL) and Behavioral Cloning (BC) techniques with built-in support for experiment tracking.
+- **Decoupled Inference Stack**: Provides a custom, optimized inference stack for robotic policies decoupling action planning from action execution, keeping control loops responsive and adaptive at runtime.
+
+## 1.2 `LeRobotDataset`
+
+`LeRobotDataset` brings robot-learning data into a shared format, combining sensorimotor signals, camera feeds, and teleoperation details with context such as task descriptions, robot type, and recording rate. It integrates directly with PyTorch and HuggingFace and is extensible across embodiments - from manipulators and humanoid hands to simulations and self-driving cars.
+
+### 1.2.1 Dataset Class design
+Storing raw PNGs per frame thrashes the file system, while monolithic pickle/HDF5 breaks streaming and partial reads. `LeRobotDataset` solves this by separating high-frequency state, compressed video and relational metadata. Datasets are organized into 3 main components:
+- **Tabular Data**: Low-dimensional, high-frequency data such as joint states and actions are stored in efficient memory-mapped files and offloaded to the `datasets` library by HuggingFace which is widely used and very well optimized.
+- **Visual Data**: To handle large volumes of camera data, frames are concatenated and encoded into MP4 files. Frames from the same episode are always grouped together into the same video and multiple videos are grouped together by camera. 
+- **Metadata**: A collection of JSON/JSONL files that serve as the index tying both the tabular and visual dimensions of data:
+    - `meta/info.json`: Central metadata file containing the complete dataset schema and defining all features (e.g., observation.state, action), shapes, dtypes, FPS, `lerobot` version, path templates, etc.
+    - `meta/stats.json`: Global feature statistics (`mean`, `std`, `min`, `max`) used for data normalization (for most policy models). Accessible externally via `dataset.meta.stats`.
+    - `meta/tasks.jsonl`: Maps natural-language task descriptions to integer task indices, useful for task-conditioned policy training.
+    - `meta/episodes/*`: Metadata about each individual episode, such as its length, tasks and pointers into the underlying data files
+
+**Note:** Groups of videos for the same camera view are broken into multiple sub-directories after a given threshold number to reduce stress on the file system.
+
+Datasets can extend to potentially millions of trajectories. To improve scalability and support such datasets, data from different episodes is merged into one high-level structure meaning, any given tabular collection and video will be a concatenation of information available across multiple episodes.
+
+An example structure for a given `LeRobotDataset` would appear as follows:
+```text
+lerobot_dataset/
+├── meta/
+│   ├── info.json          # Schema, FPS, shapes & path templates
+│   ├── stats.json         # Global normalization stats
+│   ├── tasks.jsonl        # Task string -> integer ID
+│   └── episodes/          # Episode lengths & shard pointers
+├── data/
+│   └── chunk-000/         # Parquet files (concatenated episodes)
+└── videos/
+    └── chunk-000/         # MP4s per camera (concatenated episodes)
+```
+
+**Note:** `data/` contains the core frame-by-frame tabular data in parquet files. Data from multiple episodes is concatenated into larger files to improve performance on large datasets.
+
+**Note:** `videos/` contains mp4 video files for all visual observation streams. Videos from multiple episodes are concatenated into single MP4 files for improved encoding efficiency on modern datasets.
+
+## 1.3 Windowing, Batching and Streaming Datasets
+Most RL and BC algorithms tend to operate on a stack of observations and actions. Here, a `frame` will refer to joint spaces and camera frames. 
+E.g., RL algorithms often use a history of previous frames $o_{t-H_o:t}$ to mitigate partial observability, and BC algorithms are trained to regress chunks of multiple actions ($a_{t:t+H_a}$) rather than single controls.
+`delta_timestamps` handles this natively: given relative time offsets (in seconds) around a frame, it slices the window, pads out-of-bounds edges at episode boundaries and returns a padding mask. 
+
+By using `LeRobotDataset` with a `PyTorch DataLoader`, we can automatically collate the individual sample dictionaries from the dataset into a single dictionary of batched tensors for downstream training or inference.
+`LeRobotDataset` also natively supports streaming mode for datasets. 
+
+
+### **Code 1.** Batching a (Streaming) Dataset
+```python
+import torch
+from lerobot.datasets.lerobot_dataset import LeRobotDataset
+from lerobot.datasets.streaming_dataset import StreamingLeRobotDataset
+
+delta_timestamps = {
+  # 0.2 and 0.1 second before each frame
+  "observation.images.wrist_camera": [-0.2, -0.1, 0.0]
+}
+
+# Loading a dataset
+dataset = LeRobotDataset(
+  "lerobot/svla_so101_pickplace",
+  delta_timestamps = delta_timestamps
+)
+
+# Streaming frames from the HuggingFace Hub without loading into memory
+streamingDataset = StreamingLeRobotDataset(
+  "lerobot/svla_so101_pickplace",
+  delta_timestamps = delta_timestamps
+)
+
+# Get the 100th frame in the dataset
+sample = dataset[100]
+print(sample)
+# {
+#   'observation.state': tensor([...]),
+#   'action': tensor([...]),
+#   'observation.images.wrist_camera': tensor([3, C, H, W]), for delta timesteps
+#   ...
+# }
+
+batchSize = 16
+# Wrap the dataset in a DataLoader to process in batches for training purposes
+dataLoader = torch.utils.data.DataLoader(
+  dataset,
+  batch_size = batchSize
+)
+
+# Iterate over the DataLoader in a training loop
+numEpochs = 1
+device = 'cuda' if torch.cuda.is_available() else 'cpu'
+
+for epoch in range(numEpochs):
+  for batch in dataLoader:
+    # Move data to appropriate device (e.g., GPU)
+    observations = batch['observation.state'].to(device)
+    actions = batch['action'].to(device)
+    images = batch['observation.images.wrist_camera'].to(device)
+
+    # ...
+```
+
+### 1.3.1 Recording a Custom Dataset
+
+Beyond loading existing Hub datasets, `lerobot` provides an end-to-end pipeline for collecting new demonstrations on real hardware. Using a leader-follower setup (here, an `SO100Leader` teleoperating an `SO100Follower`), `LeRobotDataset.create` derives the feature schema directly from the robot's hardware definitions, while `record_loop` handles synchronized camera capture, keyboard interrupts (for early stopping or re-recording bad episodes), and live Rerun visualization before pushing the finished dataset to the Hugging Face Hub.
+
+#### **Code 2.** Recording a dataset
+```python
+from lerobot.cameras.opencv.configuration_opencv import OpenCVCameraConfig
+from lerobot.datasets.lerobot_dataset import LeRobotDataset
+from lerobot.datasets.utils import hw_to_dataset_features
+from lerobot.robots.so100_follower import SO100Follower, SO100FollowerConfig
+from lerobot.teleoperators.so100_leader.config_so100_leader import SO100LeaderConfig
+from lerobot.teleoperators.so100_leader.so100_leader import SO100Leader
+from lerobot.utils.control_utils import init_keyboard_listener
+from lerobot.utils.utils import log_say
+from lerobot.utils.visualization import init_rerun
+from lerobot.scripts.lerobot_record import record_loop
+
+NUM_EPISODES = 5
+FPS = 30
+EPISODE_TIME_SEC = 60
+RESET_TIME_SEC = 10
+
+TASK_DESCRIPTION = ... # Task description
+HF_USER = ... # HuggingFace username
+
+followerPort = ... # Ports running: lerobot-find-port
+leaderPort = ...
+followerId = ... # Load the calibration file
+leaderId = ...
+
+# Create the robot and teleoperator configurations
+cameraConfig = {"Front": OpenCVCameraConfig(
+  index_or_path = 0,
+  width = 640,
+  height = 480, 
+  fps = FPS
+)}
+robotConfig = SO100FollowerConfig(
+  port = followerPort,
+  id = followerId,
+  cameras = cameraConfig
+)
+teleopConfig = SO100LeaderConfig(
+  port = leaderPort,
+  id = leaderId
+)
+
+# Initialize the robot and teleoperator
+robot = SO100Follower(robotConfig)
+teleop = SO100Leader(teleopConfig)
+
+# Configure the dataset features
+actionFeatures = hw_to_dataset_features(robot.action_features, "action")
+obsFeatures = hw_to_dataset_features(robot.observation_features, "observation")
+datasetFeatures = {**actionFeatures, ** obsFeatures}
+
+# Create the dataset to store the data
+dataset = LeRobotDataset.create(
+  repo_id = f"{HF_USER}/robot-learning-tutorial-data",
+  fps = FPS,
+  features = datasetFeatures,
+  robot_type = robot.name,
+  use_videos = True,
+  image_writer_threads = 4,
+)
+
+# Initialize the keyboard listener and rerun visualizations
+_, events = init_keyboard_listener()
+init_rerun(session_name = "recording")
+
+# Connect the robot and teleoperator
+robot.connect()
+teleop.connect()
+
+episodeIdx = 0
+while episodeIdx < NUM_EPISODES and not events['stop_recording']:
+  log_say(f"Recording episode {episodeIdx + 1} of {NUM_EPISODES}")
+
+  record_loop(
+    robot = robot,
+    events = events,
+    fps = FPS,
+    teleop = teleop,
+    dataset = dataset,
+    control_time_s = EPISODE_TIME_SEC,
+    single_task = TASK_DESCRIPTION,
+    display_data = True,
+  )
+
+  # Reset the environment if not stopping or re-recording
+  if (not events['stop_recording']) and \
+      (episodeIdx < NUM_EPISODES - 1 or events['rerecord_episode']):
+      log_say("Reset the environment")
+      record_loop(
+        robot = robot,
+        events = events,
+        fps = FPS,
+        teleop = teleop,
+        control_time_s = RESET_TIME_SEC,
+        single_task = TASK_DESCRIPTION,
+        display_data = True
+      )
+
+  if events['rerecord_episode']:
+    log_say("Re-recording episode")
+    events['rerecord_episode'] = False
+    events['exit_early'] = False
+    dataset.clear_episode_buffer()
+    continue
+  
+  dataset.save_episode()
+  episodeIdx += 1
+
+# Clean up
+log_say("Stop recording")
+robot.disconnect()
+teleop.disconnect()
+dataset.push_to_hub()
+```
+
+---
+
+**Takeaway:** `LeRobotDataset` treats robotics data as a systems problem first—separating high-frequency state (Parquet), heavy visual streams (chunked MP4), and alignment metadata (JSON), while exposing temporal windowing (`delta_timestamps`) and real-hardware recording through the same PyTorch-ready interface. By standardizing how trajectories are captured and served, every downstream RL, BC, and VLA method in the rest of this tutorial can build on a single data pipeline.

@@ -3,15 +3,17 @@ interface SeriesPostItem {
   title: string;
   slug: string;
   order: number;
+  status?: 'To Read' | 'Reading' | 'Read';
 }
 
 interface Props {
   seriesName: string;
   currentOrder: number;
   seriesPosts: SeriesPostItem[];
+  basePath?: string;
 }
 
-const { seriesName, currentOrder, seriesPosts } = Astro.props;
+const { seriesName, currentOrder, seriesPosts, basePath = '/blog' } = Astro.props;
 const totalParts = seriesPosts.length;
 ---
 
@@ -51,11 +53,16 @@ const totalParts = seriesPosts.length;
               </span>
             ) : (
               <a
-                href={`/blog/${post.slug}`}
+                href={`${basePath}/${post.slug}`}
                 class="text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 hover:underline transition-colors"
               >
                 {post.title}
               </a>
+            )}
+            {post.status && (
+              <span class="ml-auto shrink-0 text-[11px] font-mono text-neutral-400 dark:text-neutral-500">
+                {post.status}
+              </span>
             )}
           </li>
         );

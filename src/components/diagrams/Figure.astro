@@ -1,0 +1,27 @@
+---
+/**
+ * Figure wrapper for diagrams: themed card + numbered caption.
+ * Usage in MDX:  <Figure number="2.1" caption="...">  <MyDiagram /> </Figure>
+ */
+interface Props {
+  number?: string | number;
+  caption?: string;
+  maxWidth?: string;
+}
+const { number, caption, maxWidth } = Astro.props;
+---
+<figure class="not-prose my-8 mx-0">
+  <div
+    class="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-900/50 p-3 sm:p-4 overflow-x-auto"
+  >
+    <div class="mx-auto" style={maxWidth ? `max-width:${maxWidth}` : undefined}>
+      <slot />
+    </div>
+  </div>
+  {caption && (
+    <figcaption class="mt-2.5 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+      {number !== undefined && <span class="font-mono font-medium text-neutral-700 dark:text-neutral-300 mr-1.5">Figure {number}.</span>}
+      {caption}
+    </figcaption>
+  )}
+</figure>

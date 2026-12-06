@@ -1,0 +1,151 @@
+---
+title: "Part 2: Classical Robotics"
+author: "Francesco Capuano, Caroline Pascal, Adil Zouitine, Thomas Wolf, Michel Aractingi"
+status: "Read"
+tags: ["Robotics", "Control Theory", "LeRobot"]
+description: "Section 2 of Robot Learning: A Tutorial — explicit vs. implicit models, motion types, planar manipulation, feedback loops, and limitations."
+url: "https://arxiv.org/abs/2510.12403"
+year: 2025
+type: "Paper"
+pubDate: 2026-12-02
+readingTime: "8 min read"
+series:
+  name: "Robot Learning: A Tutorial (LeRobot)"
+  order: 2
+---
+
+import Figure from '../../../components/diagrams/Figure.astro';
+import So100ToPlanar from '../../../components/diagrams/So100ToPlanar.astro';
+import WorkspaceConstraints from '../../../components/diagrams/WorkspaceConstraints.astro';
+import MovingObstacle from '../../../components/diagrams/MovingObstacle.astro';
+import FeedbackLoop from '../../../components/diagrams/FeedbackLoop.astro';
+
+Classical dynamics-based robotics works well in constrained settings where obstacles are either absent or can be modelled easily. However, they have some glaring limitations:
+
+1. they are task and embodiment specific with almost no generalization
+2. they require extensive human expertise to model dynamics and map out trajectories and problem dynamics
+3. they don't leverage the increasing amounts of data being produced
+
+## 2.1 Explicit and Implicit Models
+Methods to produce robotics motion are broadly divided into two types:
+1. Traditional explicit models (dynamics-based methods) leveraging precise descriptions of the robot's rigid-body mechanics and their interactions with potential obstacles in the environment.
+2. Implicit models (learning-based methods) treating artificial motion as a statistical pattern to learn given multiple sensorimotor readings.
+
+Between these two extremes, hybrid stacks pairing learned perception/policies with classical low-level controllers have also been developed.
+
+## 2.2 Different Types of Motion
+A key distinction between focus areas in robotics is based on whether the generated motion modifies:
+1. **Manipulation**: The robot modifies the absolute state of the environment (via dexterity)
+2. **Locomotion**: The relative state of the robot with respect to its environment changes (exercising mobility skills, can be wheeled or legged) or
+3. **Mobile manipulation**: Combines both, requiring co-ordinated control over a much larger set of variables.
+
+## 2.3 Planar Manipulation
+Robot manipulators usually consist of a series of links and joints, articulated in a chain finally connected to an end-effector.
+Actuated joints are considered responsible for generating motion of the links and the end-effector is used to perform specific actions at the target location.
+
+<Figure number="2.1" caption="The SO-100 (5 + 1 DoF) with the shoulder pan, wrist flex and wrist roll restrained, and the resulting 2-DoF planar manipulator: spheres are actuators, solid lines are links of length l from the base to the end-effector (ee).">
+  <So100ToPlanar />
+</Figure>
+
+Consider the case where a SO-100 is restrained from actuating the shoulder pan and the wrist flex and roll motors. This effectively reduces the degrees of freedom of the SO-100 from the original 5 + 1 (5 joints + 1 gripper) to 2 + 1 (shoulder lift, elbow flex + gripper).
+Since the end-effector doesn't impact motion in this model, the SO-100 is now reduced to the planar manipulator (as shown in Figure 2.1, spheres represent actuators and solid lines indicate length-$l$ links from the base of the SO-100 to the end-effector (ee)).
+
+A simplifying assumption to make is that the actuators can produce rotations up to $2\pi$ (rarely the case that this is true but movement obstruction will be introduced at a later stage).
+
+<Figure number="2.2" caption="Planar manipulator (a) free to move, (b) constrained by a surface, and (c) constrained by an obstacle. Shaded regions are the reachable set; dashed red arms are infeasible configurations.">
+  <WorkspaceConstraints />
+</Figure>
+
+These assumptions leave us with the planar manipulator of Figure 2.2(a), free to move its end-effector by controlling the angles $\theta_1$ and $\theta_2$, jointly referred to as the robot's configuration and indicated with $q=[\theta_1, \theta_2]\in[-\pi,+\pi]^2$.
+The axes attached to the joints indicate the associated reference frame, whereas circular arrows indicate the maximal feasible rotation allowed at each joint.
+
+Considering the toy example, we can analytically write the end-effector's position $p\in\mathbb{R}^2$ as a function of the robot's configuration, $p = p(q), p: \mathcal{Q}\mapsto \mathbb{R}^2$. In particular, we have:
+
+$$
+p(q) =
+\begin{pmatrix}
+p_x(\theta_1, \theta_2) \\
+p_y(\theta_1, \theta_2)
+\end{pmatrix} =
+\begin{pmatrix}
+l \cos(\theta_1) + l \cos(\theta_1 + \theta_2) \\
+l \sin(\theta_1) + l \sin(\theta_1 + \theta_2)
+\end{pmatrix} 
+\in S_{l_1 + l_2}^{n=2} = \{ p(q) \in \mathbb{R}^2 : \|p(q)\|_2^2 \le (2l)^2, \; \forall q \in \mathcal{Q} \}
+$$
+
+**Definition Forward Kinematics (FK):** Deriving the end-effector's pose (position and orientation) in some $m$-dimensional space $p \in \mathcal{P} \subset \mathbb{R}^m$ starting from the configuration $q \in \mathcal{Q} \subset \mathbb{R}^n$ of a $n$-joint robot
+
+**Definition Inverse Kinematics (IK):** Identifying the configuration corresponding to any given target pose.
+
+FK is used to map a robot configuration into the corresponding end-effector pose, whereas IK is used to reconstruct the configuration(s) given an end-effector pose.
+
+In the simplified case presented here, we can solve the problem of controlling the end-effector's location to reach a goal position $p^*$ by solving analytically for $q: p(q) = f_{FK}(q)=p^*$. 
+However, in general case, we might not be able to solve this problem analytically and can typically resort to iterative optimization methods comparing candidate solutions using a loss function (in the simplest case, MSE), giving:
+
+$$
+\min_{q \in \mathcal{Q}} ||p(q)-p^*||_2^2
+$$
+
+Exact analytical solutions to IK are even less appealing when one considers the presence of obstacles in the robot's workspace, resulting in constraints on the possible values of $q\in\mathcal{Q}\subseteq[-\pi,+\pi]^n\subset\mathbb{R}^n$ in the general case of n-links robots.
+
+For instance, the robot in Figure 2.2(b) is constrained by the presence of the surface upon which it rests; $\theta_1$ can now exclusively vary within $[0,\pi]$ while possible variations in $\theta_2$ depend on $\theta_1$ (when $\theta_1\to 0$ or $\theta_1\to\pi$, further downward movements are restricted).
+Even for a simplified kinematic model, developing techniques to solve the loss function is in general non-trivial in the presence of constraints. Figure 2.2(c) provides an example of how the environment influences the feasible set considered with a new set of constraints deriving from the position of a new obstacle.
+
+However, IK (solving the loss for a feasible $q$) only proves useful in determining information regarding the robot's configuration in the goal pose, and crucially doesn't provide information on the trajectory to follow over time to reach a target pose. 
+Expert-defined trajectories address this problem providing a length-K succession of goal poses $\tau_K=[p_0^*, p_1^*, ..., p_K^*]$ for tracking.
+In practice, trajectories can also be obtained automatically through motion planning algorithms, avoiding expensive trajectory definition from human experts. 
+However, tracking $\tau_K$ via IK can prove prohibitively expensive, as tracking would require K resolutions of the loss (one for each target pose).
+**Differential Inverse Kinematics (diff-IK)** complements IK via closed-form solution of a variant of the loss.
+Let $J(q)$ denote the Jacobian - the matrix of partial derivatives of the FK-function $f_{FK}: \mathcal{Q}\mapsto\mathcal{P}$, such that $J(q)=\frac{\partial f_{FK}(q)}{\partial q}$.
+Then, we can use chain rule to any $p(q) = f_{FK}(q)$, deriving $\dot{p}=J(q)\dot{q}$ and thus finally relating variations in robot configurations to variations in pose, providing a platform for control. 
+
+Given a desired end-effector trajectory $\dot{p}^*(t)$:
+1. indicating anchor regions in space and 
+2. how much time to spend in each region, diff-IK finds $\dot{q}(t)$ solving for joints' velocities instead of configurations:
+$$
+\dot{q}(t)=\arg \min_v||J(q(t))v - \dot{p}^*(t)||_2^2
+$$
+Unlike the loss equation, solving for $\dot{q}$ is much less dependent on the environment (usually, variations in velocity are constrained by physical limits on the actuators). 
+Conveniently, the above equation also often admits the closed-form solution $\dot{q}=J(q)^+\dot{p}^*$, where $J^+(q)$ denotes the Moore-Penrose pseudo-inverse of $J(q)$. Finally, discrete-time joint configurations $q$ can be reconstructed from joint velocities $\dot{q}$ using forward-integration on the continuous-time joint velocity, $q_{t+1}=q_t+\delta t\dot{q}_t$ for a given $\delta t$, resulting in tracking via diff-IK.
+
+**Note:** Following trajectories with diff-IK is a valid option in well-controlled and static environments and relies on the ability to define a set of target velocities to track $[\dot{p}_0^*, \dot{p}_1^*, ..., \dot{p}_K^*]$ - an error-prone task largely requiring human-expertise. Furthermore, diff-IK relies on the ability to (1) access $J(q) \forall q\in \mathcal{Q}$ and (2) compute its pseudo-inverse at every iteration of a given control-cycle - a challenging assumption in highly dynamical settings or for complex kinematic chains.
+
+### 2.3.1 Adding Feedback loops
+The performance of diff-IK degrades significantly in the presence of modeling/tracking errors or non-modeled dynamics in the environment.
+
+<Figure number="2.3" caption="A rigid body moving along the horizontal axis with velocity ẋ_B (plus stochastic disturbance ε). The feedback loop monitors the clearance d between the link midpoint and x_B at every control cycle.">
+  <MovingObstacle />
+</Figure>
+
+One such case is presented in Figure 2.3, where another rigid body other than the manipulator is moving in the environment along the horizontal axis, with velocity $\dot{x}_B$.
+Accounting analytically for the presence of this disturbance requires access to the velocity at least.
+Less predictable disturbances however (e.g., $\dot{x}_B \leftarrow\dot{x}_B + \epsilon,\epsilon\sim\mathcal{N}(0,1)$) may prove challenging to model and we can attain the same result of preventing link-object collision by adding on the distance between the mid-point of $l$ and $x_B$, enforced through a feedback loop on the position of the robot and object at each control cycle.
+
+To mitigate the effect of modeling errors, sensing noise and other disturbances, classical pipelines augment diff-IK with feedback control looping back quantities of interest. 
+In practice, following a trajectory with a closed feedback loop can consist of feeding back the error between the target and measured pose, $\Delta p = p^* - p(q)$, modifying the control applied to $\dot{q}=J(q)^+(\dot{p}^*+k_p\Delta p)$ with $k_p$ defined as the (proportional) gain.
+
+<Figure number="2.4" caption="Block diagram of diff-IK tracking with proportional feedback: the pose error is scaled by the gain and added to the feed-forward target velocity before the Jacobian pseudo-inverse maps it to joint velocities.">
+  <FeedbackLoop />
+</Figure>
+
+More advanced techniques for control including feedback linearization, PID control, Linear Quadratic Regulator (LQR) or Model-Predictive Control (MPC) can be employed to stabilize tracking and reject moderate perturbations. 
+Feedback control presents its challenges as well: tuning gains remains laborious and system-specific. Further, manipulation tasks present intermittent contacts inducing hybrid dynamics (mode switches) and discontinuities in the Jacobian, challenging the stability guarantees of the controller and thus often necessitating rather conservative gains and substantial hand-tuning.
+
+## 2.4 Limitations of Dynamics-based Robotics
+Autonomous robots are still largely incapable of performing tasks at human-level performance in the physical world generalizing across:
+1. Robot embodiments (different manipulators, locomotion platforms, etc.) and
+2. tasks (tying shoe-laces, manipulating a diverse set of objects).
+
+The aforementioned methods require significant expertise to be used in practice and are usually specific to a particular applicative problem while still suffering from several limitations:
+- **Sequential, brittle modularity:** Classical dynamics based systems chain sensing -> state estimation -> mapping -> planning -> (diff-)IK -> low-level control behind rigid interfaces. Changing a robot or task forces re-engineering objectives and constraints across multiple stages.
+- **Poor-fit for raw multi-modal data & Multi-task reuse:** Classical planners expect compact, clean state vectors and struggle with noisy, high-dimensional RGB/tactile/language streams; per-task planners prevent sharing solutions across tasks.
+- **Intractable contact & non-rigid dynamics:** Rigid-body approximations fail on deformable objects, friction and compliance, where small parameter mismatches or grasp-induced couplings qualitatively alter behavior.
+- **Inability to scale with open datasets:** Analytical pipelines have no mechanism to absorb decentralized, multi-embodiment robotics datasets.
+
+These limitations motivate the exploration of learning-based approaches that can:
+1. integrate perception and control more tightly,
+2. adapt across tasks and embodiments with reduced expert modeling interventions, and
+3. scale gracefully in performance as more robotics data becomes available.
+
+In [Part 3](/reading/robot-learning/03-robot-rl), we look at how **Reinforcement Learning** addresses these bottlenecks by learning control policies directly through interaction with the environment.

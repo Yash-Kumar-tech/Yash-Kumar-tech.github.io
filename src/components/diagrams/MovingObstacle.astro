@@ -1,0 +1,58 @@
+---
+/** Figure 2.4 — planar arm next to a rigid body translating along the horizontal axis. */
+import DiagramDefs from './DiagramDefs.astro';
+import PlanarArm from './PlanarArm.astro';
+import Rich from './Rich.astro';
+import { fk2, polar } from './geometry';
+
+const uid = 'mo';
+const base = { x: 130, y: 262 };
+const l = 105;
+const t1 = 65, t2 = -45;
+const { elbow, ee, a2 } = fk2(base, l, t1, t2);
+const mid = polar(elbow, l / 2, a2); // midpoint of link 2 (monitored point)
+
+const bx = 440; // obstacle centre
+const bw = 38;
+const top = 100, floor = base.y + 16;
+const left = bx - bw / 2;
+const dimY = floor + 30;
+---
+<svg class="dg" viewBox="0 0 640 336" role="img" aria-label="A two-link planar arm next to a rigid body at horizontal position x_B moving with velocity x_B dot; the distance d between the midpoint of the link and the body is monitored" xmlns="http://www.w3.org/2000/svg">
+  <title>Planar manipulator with a moving obstacle</title>
+  <DiagramDefs uid={uid} />
+
+  <!-- ground -->
+  <line class="dg-line-muted" x1="30" y1={floor} x2="610" y2={floor}></line>
+  <rect fill={`url(#${uid}-hatch)`} x="30" y={floor} width="580" height="8" opacity="0.6"></rect>
+
+  <!-- noise ghosts around the obstacle -->
+  <rect class="dg-line-warn dg-dash dg-thin" fill="none" x={left - 22} y={top} width={bw} height={floor - top} rx="4" opacity="0.5"></rect>
+  <rect class="dg-line-warn dg-dash dg-thin" fill="none" x={left + 22} y={top} width={bw} height={floor - top} rx="4" opacity="0.5"></rect>
+  <!-- obstacle -->
+  <rect class="dg-obstacle" x={left} y={top} width={bw} height={floor - top} rx="4"></rect>
+  <rect fill={`url(#${uid}-hatch-warn)`} x={left} y={top} width={bw} height={floor - top} rx="4"></rect>
+
+  <!-- velocity -->
+  <line class="dg-line-warn" style="stroke-width:2.25" x1={bx} y1={top - 18} x2={bx + 62} y2={top - 18} marker-end={`url(#${uid}-arrow-warn)`}></line>
+  <text class="dg-t dg-t-warn dg-math" x={bx + 31} y={top - 28} text-anchor="middle"><Rich text="ẋ_B" /></text>
+  <line class="dg-line-warn dg-dash" style="stroke-width:1.75" x1={bx + 62} y1={top - 18} x2={bx + 96} y2={top - 18} marker-end={`url(#${uid}-arrow-warn)`} opacity="0.6"></line>
+  <text class="dg-t dg-t-sm dg-t-warn dg-math" x={bx + 82} y={top - 28} text-anchor="middle">+ ε</text>
+  <text class="dg-t dg-t-sm dg-t-muted" x={bx + 62} y={top - 52} text-anchor="middle"><Rich text="ẋ_B ← ẋ_B + ε,   ε ~ 𝒩(0, 1)" /></text>
+
+  <!-- x_B dimension -->
+  <line class="dg-line-muted dg-dash dg-thin" x1={base.x} y1={base.y + 10} x2={base.x} y2={dimY + 8}></line>
+  <line class="dg-line-muted dg-dash dg-thin" x1={bx} y1={floor} x2={bx} y2={dimY + 8}></line>
+  <line class="dg-line-muted" x1={base.x} y1={dimY} x2={bx} y2={dimY} marker-start={`url(#${uid}-arrow-muted)`} marker-end={`url(#${uid}-arrow-muted)`}></line>
+  <text class="dg-t dg-t-muted dg-math" x={(base.x + bx) / 2} y={dimY - 7} text-anchor="middle"><Rich text="x_B" /></text>
+
+  <!-- arm -->
+  <PlanarArm uid={uid} x={base.x} y={base.y} l={l} t1={t1} t2={t2} arcs />
+
+  <!-- clearance monitored at link midpoint -->
+  <line class="dg-line-accent dg-dash" x1={mid.x} y1={mid.y} x2={left - 2} y2={mid.y} marker-end={`url(#${uid}-arrow-accent)`}></line>
+  <circle fill="var(--dg-bg)" stroke="var(--dg-accent)" stroke-width="2" cx={mid.x} cy={mid.y} r="4.5"></circle>
+  <text class="dg-t dg-t-accent dg-math" x={(mid.x + left) / 2} y={mid.y - 9} text-anchor="middle">d</text>
+  <text class="dg-t dg-t-sm dg-t-accent" x={mid.x + 14} y={mid.y + 26}>link midpoint</text>
+  <text class="dg-t dg-t-sm dg-t-warn" x={left - 30} y={top + 14} text-anchor="end">rigid body</text>
+</svg>

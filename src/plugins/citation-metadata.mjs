@@ -1,0 +1,101 @@
+/**
+ * Citation metadata repository and resolver for paper notes.
+ */
+
+export const KNOWN_CITATIONS = {
+  '2310.16028': {
+    title: 'What Algorithms can Transformers Learn with Next-Token Prediction?',
+    authors: 'Hattie Zhou, Arpit Bansal, Daniel Gissin, et al.',
+    year: 2023,
+    venue: 'arXiv:2310.16028',
+    url: 'https://arxiv.org/abs/2310.16028',
+  },
+  '2305.19466': {
+    title: 'NoPE: High-dimensional Transformers Without Positional Embeddings',
+    authors: 'Amirhossein Kazemnejad, Insu Jang, et al.',
+    year: 2023,
+    venue: 'arXiv:2305.19466',
+    url: 'https://arxiv.org/abs/2305.19466',
+  },
+  '2405.19502': {
+    title: 'Looped Transformers for Length Generalization',
+    authors: 'Ying Fan, Yilun Du, Kannan Ramchandran, Kangwook Lee',
+    year: 2024,
+    venue: 'arXiv:2405.19502',
+    url: 'https://arxiv.org/abs/2405.19502',
+  },
+  'neural-thickets': {
+    title: 'Neural Thickets: Diverse Task Experts Are Dense Around Pretrained Weights',
+    authors: 'Yulu Gan, Phillip Isola',
+    year: 2024,
+    venue: 'OpenReview / MIT',
+    url: 'https://openreview.net/forum?id=neural-thickets',
+  },
+  '1706.03762': {
+    title: 'Attention Is All You Need',
+    authors: 'Ashish Vaswani, Noam Shazeer, Niki Parmar, et al.',
+    year: 2017,
+    venue: 'NeurIPS 2017 / arXiv:1706.03762',
+    url: 'https://arxiv.org/abs/1706.03762',
+  },
+};
+
+/**
+ * Resolves a citation target (URL or citation key) to clean metadata.
+ */
+export function resolveCitation(target) {
+  const cleaned = target.trim();
+
+  // Check arXiv URL pattern: e.g. https://arxiv.org/abs/2310.16028 or https://arxiv.org/pdf/2305.19466(.pdf)
+  const arxivMatch = cleaned.match(/(?:arxiv\.org\/(?:abs|pdf)\/|arxiv:)(\d{4}\.\d{4,5})(?:\.pdf)?/i);
+  if (arxivMatch) {
+    const arxivId = arxivMatch[1];
+    if (KNOWN_CITATIONS[arxivId]) {
+      return { ...KNOWN_CITATIONS[arxivId], key: arxivId };
+    }
+    return {
+      key: arxivId,
+      title: `arXiv Paper (${arxivId})`,
+      authors: 'arXiv Preprint',
+      year: parseInt('20' + arxivId.slice(0, 2), 10),
+      venue: `arXiv:${arxivId}`,
+      url: `https://arxiv.org/abs/${arxivId}`,
+    };
+  }
+
+  // Check known citations by key
+  if (KNOWN_CITATIONS[cleaned]) {
+    return { ...KNOWN_CITATIONS[cleaned], key: cleaned };
+  }
+
+  // Check generic HTTP/HTTPS URL
+  if (cleaned.startsWith('http://') || cleaned.startsWith('https://')) {
+    try {
+      const parsedUrl = new URL(cleaned);
+      const host = parsedUrl.hostname.replace(/^www\./, '');
+      const pathParts = parsedUrl.pathname.split('/').filter(Boolean);
+      const lastPart = pathParts[pathParts.length - 1] || host;
+
+      return {
+        key: cleaned,
+        title: decodeURIComponent(lastPart.replace(/[-_]/g, ' ')),
+        authors: host,
+        year: new Date().getFullYear(),
+        venue: host,
+        url: cleaned,
+      };
+    } catch {
+      // fallback
+    }
+  }
+
+  // Fallback for bibtex key like vaswani2017attention
+  return {
+    key: cleaned,
+    title: cleaned,
+    authors: 'Citation',
+    year: undefined,
+    venue: 'Reference',
+    url: undefined,
+  };
+}

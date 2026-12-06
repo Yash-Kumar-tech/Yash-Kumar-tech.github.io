@@ -1,0 +1,116 @@
+---
+/**
+ * Reusable 2-link planar manipulator, drawn as a <g> inside a parent <svg class="dg">.
+ * Angles are in degrees, math convention (counter-clockwise positive, measured from +x).
+ *   t1: shoulder angle from the horizontal; t2: elbow angle relative to link 1.
+ * Parent must include <DiagramDefs uid={uid} /> if `arcs`, `frames` or `rotation` are used.
+ */
+import Rich from './Rich.astro';
+import { arcPath, fk2, polar } from './geometry';
+
+interface Props {
+  uid: string;
+  x: number;
+  y: number;
+  l: number;
+  t1: number;
+  t2: number;
+  /** pedestal under the first joint */
+  foot?: boolean;
+  /** reference frames at base and elbow */
+  frames?: boolean;
+  /** angle arcs + theta labels */
+  arcs?: boolean;
+  /** full-rotation circular arrows at each joint */
+  rotation?: boolean;
+  /** label links with their length "l" */
+  lengthLabels?: boolean;
+  /** "ee" label */
+  eeLabel?: boolean;
+  /** draw as a dashed, forbidden configuration */
+  ghost?: boolean;
+  /** side to put the link length labels on (+1 / -1) */
+  lSide?: 1 | -1;
+}
+
+const {
+  uid, x, y, l, t1, t2,
+  foot = true, frames = false, arcs = false, rotation = false,
+  lengthLabels = false, eeLabel = false, ghost = false, lSide = 1,
+} = Astro.props;
+
+const { base, elbow, ee, a1, a2 } = fk2({ x, y }, l, t1, t2);
+const ra = Math.max(22, l * 0.4); // radius of the angle arcs
+const axisLen = l * 0.55;
+
+const mid1 = polar(base, l / 2, a1);
+const mid2 = polar(elbow, l / 2, a2);
+// push the "l" labels off the links, perpendicular to the link direction
+const lab = (m: { x: number; y: number }, a: number) => polar(m, 13 * lSide, a + 90);
+const l1 = lab(mid1, a1);
+const l2 = lab(mid2, a2);
+
+const th1 = polar(base, ra + 13, t1 / 2);
+const th2 = polar(elbow, ra + 13, a1 + t2 / 2);
+const ext = polar(elbow, l * 0.62, a1);
+
+const xAxis0 = polar(base, axisLen, 0);
+const yAxis0 = polar(base, axisLen, 90);
+const xAxis1 = polar(elbow, axisLen, a1);
+const yAxis1 = polar(elbow, axisLen, a1 + 90);
+const linkClass = ghost ? 'dg-link-ghost' : 'dg-link';
+const jointClass = ghost ? 'dg-joint-ghost' : 'dg-joint';
+---
+<g class="dg-arm">
+  {foot && !ghost && (
+    <rect class="dg-body" x={x - 20} y={y + 9} width="40" height="7" rx="2"></rect>
+  )}
+
+  {rotation && !ghost && (
+    <g>
+      <path class="dg-line-muted dg-thin" d={arcPath(base, 17, 40, 360 + 5)} marker-end={`url(#${uid}-arrow-muted)`}></path>
+      <path class="dg-line-muted dg-thin" d={arcPath(elbow, 17, a1 + 30, a1 + 30 + 310)} marker-end={`url(#${uid}-arrow-muted)`}></path>
+    </g>
+  )}
+
+  {frames && !ghost && (
+    <g>
+      <line class="dg-line-muted" x1={x} y1={y} x2={xAxis0.x} y2={xAxis0.y} marker-end={`url(#${uid}-arrow-muted)`}></line>
+      <line class="dg-line-muted" x1={x} y1={y} x2={yAxis0.x} y2={yAxis0.y} marker-end={`url(#${uid}-arrow-muted)`}></line>
+      <text class="dg-t dg-t-muted dg-math" style="font-size:13px" x={xAxis0.x + 5} y={xAxis0.y + 4}>x</text>
+      <text class="dg-t dg-t-muted dg-math" style="font-size:13px" x={yAxis0.x - 3} y={yAxis0.y - 6} text-anchor="middle">y</text>
+      <line class="dg-line-muted" x1={elbow.x} y1={elbow.y} x2={xAxis1.x} y2={xAxis1.y} marker-end={`url(#${uid}-arrow-muted)`}></line>
+      <line class="dg-line-muted" x1={elbow.x} y1={elbow.y} x2={yAxis1.x} y2={yAxis1.y} marker-end={`url(#${uid}-arrow-muted)`}></line>
+      <text class="dg-t dg-t-muted dg-math" style="font-size:13px" x={xAxis1.x + 4} y={xAxis1.y - 4}>x<tspan font-size="9.5" dy="3">1</tspan></text>
+      <text class="dg-t dg-t-muted dg-math" style="font-size:13px" x={yAxis1.x - 6} y={yAxis1.y - 5} text-anchor="middle">y<tspan font-size="9.5" dy="3">1</tspan></text>
+    </g>
+  )}
+
+  {arcs && !ghost && (
+    <g>
+      {!frames && <line class="dg-line-muted dg-dash dg-thin" x1={elbow.x} y1={elbow.y} x2={ext.x} y2={ext.y}></line>}
+      {!frames && <line class="dg-line-muted dg-dash dg-thin" x1={x} y1={y} x2={x + ra + 14} y2={y}></line>}
+      <path class="dg-line-accent" d={arcPath(base, ra, 0, t1)} marker-end={`url(#${uid}-arrow-accent)`}></path>
+      <path class="dg-line-accent" d={arcPath(elbow, ra, a1, a1 + t2)} marker-end={`url(#${uid}-arrow-accent)`}></path>
+      <text class="dg-t dg-t-accent dg-math" x={th1.x} y={th1.y + 5} text-anchor="middle"><Rich text="θ_1" /></text>
+      <text class="dg-t dg-t-accent dg-math" x={th2.x} y={th2.y + 5} text-anchor="middle"><Rich text="θ_2" /></text>
+    </g>
+  )}
+
+  <line class={linkClass} x1={base.x} y1={base.y} x2={elbow.x} y2={elbow.y}></line>
+  <line class={linkClass} x1={elbow.x} y1={elbow.y} x2={ee.x} y2={ee.y}></line>
+
+  {lengthLabels && !ghost && (
+    <g>
+      <text class="dg-t dg-t-muted dg-math" style="font-size:15px" x={l1.x} y={l1.y + 5} text-anchor="middle">l</text>
+      <text class="dg-t dg-t-muted dg-math" style="font-size:15px" x={l2.x} y={l2.y + 5} text-anchor="middle">l</text>
+    </g>
+  )}
+
+  <circle class={jointClass} cx={base.x} cy={base.y} r="8"></circle>
+  <circle class={jointClass} cx={elbow.x} cy={elbow.y} r="8"></circle>
+  <circle class={ghost ? 'dg-joint-ghost' : 'dg-ee'} cx={ee.x} cy={ee.y} r="6"></circle>
+  {eeLabel && !ghost && (
+    <text class="dg-t dg-bold dg-mono" style="font-size:12px" x={ee.x + 11} y={ee.y + 4}>ee</text>
+  )}
+</g>

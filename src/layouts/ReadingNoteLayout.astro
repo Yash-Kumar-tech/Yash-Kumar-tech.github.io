@@ -1,0 +1,223 @@
+---
+import BaseLayout from './BaseLayout.astro';
+import SeriesBox from '../components/SeriesBox.astro';
+
+interface SeriesPostItem {
+  title: string;
+  slug: string;
+  order: number;
+  status?: 'To Read' | 'Reading' | 'Read';
+}
+
+interface SeriesInfo {
+  name: string;
+  order: number;
+}
+
+interface Props {
+  title: string;
+  author: string;
+  status: 'To Read' | 'Reading' | 'Read';
+  tags?: string[];
+  description?: string;
+  url?: string;
+  year?: number;
+  type?: 'Paper' | 'Book' | 'Article';
+  pubDate?: Date;
+  readingTime?: string;
+  series?: SeriesInfo;
+  seriesPosts?: SeriesPostItem[];
+}
+
+const {
+  title,
+  author,
+  status,
+  tags = [],
+  description,
+  url,
+  year,
+  type = 'Paper',
+  pubDate,
+  readingTime = '5 min read',
+  series,
+  seriesPosts = [],
+} = Astro.props;
+
+const prevPost = series
+  ? seriesPosts.find((p) => p.order === series.order - 1)
+  : null;
+const nextPost = series
+  ? seriesPosts.find((p) => p.order === series.order + 1)
+  : null;
+
+const formattedDate = pubDate
+  ? new Intl.DateTimeFormat('en-US', {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+    }).format(pubDate)
+  : null;
+---
+
+<BaseLayout title={`Notes: ${title}`} description={description || `Reading notes for ${title} by ${author}`} type="article">
+  <article class="max-w-2xl mx-auto">
+    <!-- Back button -->
+    <a
+      href="/reading"
+      class="inline-flex items-center text-xs text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 mb-6 transition-colors"
+    >
+      ← back to reading list
+    </a>
+
+    <!-- Header -->
+    <header class="mb-8">
+      <div class="flex items-center gap-2 mb-2">
+        <span class="text-[11px] font-mono uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
+          reading notes
+        </span>
+        <span class="text-neutral-300 dark:text-neutral-700">•</span>
+        <span class="text-[11px] font-mono uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
+          {type}
+        </span>
+      </div>
+
+      <h1 class="text-2xl sm:text-3xl font-medium tracking-tight text-neutral-900 dark:text-neutral-100 mb-3 leading-snug">
+        {title}
+      </h1>
+
+      <!-- Metadata & Status -->
+      <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs font-mono text-neutral-500 dark:text-neutral-400 mb-4">
+        <span>by {author}</span>
+        {year && (
+          <>
+            <span>•</span>
+            <span>{year}</span>
+          </>
+        )}
+        <span>•</span>
+        <span>
+          {status === 'Reading' && (
+            <span class="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400">
+              <span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+              Reading
+            </span>
+          )}
+          {status === 'To Read' && (
+            <span class="inline-flex items-center gap-1 text-neutral-500 dark:text-neutral-400">
+              <span class="w-1.5 h-1.5 rounded-full border border-neutral-400" />
+              To Read
+            </span>
+          )}
+          {status === 'Read' && (
+            <span class="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+              Read
+            </span>
+          )}
+        </span>
+        {readingTime && (
+          <>
+            <span>•</span>
+            <span>{readingTime}</span>
+          </>
+        )}
+      </div>
+
+      <!-- Action & Tags Row -->
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-neutral-100 dark:border-neutral-900 text-xs font-mono">
+        <div class="flex flex-wrap items-center gap-1.5">
+          {tags.map((t) => (
+            <a
+              href={`/reading?tag=${encodeURIComponent(t)}`}
+              class="text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100 hover:underline"
+            >
+              #{t.toLowerCase().replace(/\s+/g, '-')}
+            </a>
+          ))}
+        </div>
+
+        {url && (
+          <a
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex items-center gap-1 text-neutral-700 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-neutral-100 hover:underline shrink-0"
+          >
+            <span>source {type.toLowerCase()}</span>
+            <span class="text-neutral-400">↗</span>
+          </a>
+        )}
+      </div>
+    </header>
+
+    <!-- Series Box -->
+    {series && seriesPosts.length > 1 && (
+      <SeriesBox
+        seriesName={series.name}
+        currentOrder={series.order}
+        seriesPosts={seriesPosts}
+        basePath="/reading"
+      />
+    )}
+
+    <!-- Notes Content -->
+    <div class="prose prose-neutral dark:prose-invert max-w-none text-sm leading-relaxed">
+      <slot />
+    </div>
+
+    <!-- Series Next / Previous Navigation -->
+    {series && (prevPost || nextPost) && (
+      <nav aria-label="Series Navigation" class="mt-12 pt-6 border-t border-neutral-200 dark:border-neutral-800 grid grid-cols-1 sm:grid-cols-2 gap-4">
+        {prevPost ? (
+          <a
+            href={`/reading/${prevPost.slug}`}
+            class="p-3.5 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50/60 dark:bg-neutral-900/40 hover:border-neutral-400 dark:hover:border-neutral-600 transition-colors group"
+          >
+            <span class="block text-[11px] font-mono uppercase tracking-wider text-neutral-400 dark:text-neutral-500 mb-1">
+              ← Previous Part
+            </span>
+            <span class="text-sm font-medium text-neutral-800 dark:text-neutral-200 group-hover:text-neutral-900 dark:group-hover:text-neutral-100">
+              {prevPost.title}
+            </span>
+          </a>
+        ) : <div />}
+
+        {nextPost ? (
+          <a
+            href={`/reading/${nextPost.slug}`}
+            class="p-3.5 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50/60 dark:bg-neutral-900/40 hover:border-neutral-400 dark:hover:border-neutral-600 transition-colors text-right group ml-auto w-full"
+          >
+            <span class="block text-[11px] font-mono uppercase tracking-wider text-neutral-400 dark:text-neutral-500 mb-1">
+              Next Part →
+            </span>
+            <span class="text-sm font-medium text-neutral-800 dark:text-neutral-200 group-hover:text-neutral-900 dark:group-hover:text-neutral-100">
+              {nextPost.title}
+            </span>
+          </a>
+        ) : <div />}
+      </nav>
+    )}
+
+    <!-- Note Footer -->
+    <footer class="mt-12 pt-6 border-t border-neutral-200 dark:border-neutral-800 text-xs font-mono text-neutral-500 flex justify-between items-center">
+      <a
+        href="/reading"
+        class="hover:text-neutral-900 dark:hover:text-neutral-100 transition-colors"
+      >
+        ← back to reading list
+      </a>
+      {url && (
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="hover:text-neutral-900 dark:hover:text-neutral-100 transition-colors inline-flex items-center gap-1"
+        >
+          <span>original {type.toLowerCase()}</span>
+          <span>↗</span>
+        </a>
+      )}
+    </footer>
+  </article>
+</BaseLayout>

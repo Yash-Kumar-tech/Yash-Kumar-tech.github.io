@@ -1,0 +1,44 @@
+---
+/** Figure 2.4 — diff-IK tracking with a proportional feedback loop (block diagram). */
+import FlowDiagram from './FlowDiagram.astro';
+
+const nodes = [
+  { id: 'ref', x: 48, y: 130, label: 'p*', shape: 'plain', w: 30, h: 20 },
+  { id: 's1', x: 135, y: 130, label: 'Σ', shape: 'circle', w: 34 },
+  { id: 'kp', x: 245, y: 130, label: 'k_p', w: 70 },
+  { id: 's2', x: 360, y: 130, label: 'Σ', shape: 'circle', w: 34 },
+  { id: 'ff', x: 360, y: 30, label: 'ṗ*', shape: 'plain', w: 30, h: 20 },
+  { id: 'jp', x: 520, y: 130, label: 'J⁺(q)', sub: 'pseudo-inv.', w: 96 },
+  { id: 'int', x: 680, y: 130, label: '∫', sub: 'q += δt·q̇', w: 112 },
+  { id: 'robot', x: 852, y: 130, label: 'Robot', sub: 'p = f_FK(q)', w: 124, h: 70, tone: 'accent' },
+];
+const edges = [
+  { from: 'ref', to: 's1' },
+  { from: 's1', to: 'kp', label: 'Δp' },
+  { from: 'kp', to: 's2' },
+  { from: 'ff', to: 's2' },
+  { from: 's2', to: 'jp', label: 'ṗ* + k_pΔp', labelAt: [418, 100] },
+  { from: 'jp', to: 'int', label: 'q̇' },
+  { from: 'int', to: 'robot', label: 'q' },
+  { from: 'robot', to: 's1', fromSide: 'b', toSide: 'b', via: [[852, 235], [135, 235]], tone: 'accent', label: 'measured pose  p(q)', labelAt: [492, 227] },
+];
+const groups = [{ x: 108, y: 72, w: 650, h: 118, label: 'diff-IK + feedback controller' }];
+const labels = [
+  { x: 106, y: 119, text: '+', tone: 'muted' },
+  { x: 150, y: 176, text: '−', tone: 'muted' },
+  { x: 329, y: 119, text: '+', tone: 'muted' },
+  { x: 372, y: 104, text: '+', tone: 'muted' },
+];
+---
+<div>
+<FlowDiagram
+  uid="fb"
+  width={960}
+  height={262}
+  title="Block diagram: target pose minus measured pose gives an error, scaled by k_p and added to the feed-forward velocity, mapped through the Jacobian pseudo-inverse to joint velocities, integrated to joint configuration and applied to the robot, whose measured pose is fed back"
+  nodes={nodes}
+  edges={edges}
+  groups={groups}
+  labels={labels}
+/>
+</div>

@@ -1,0 +1,95 @@
+---
+/** Figure 2.1 — SO-100 (5+1 DoF) reduced to a 2-DoF planar manipulator. */
+import DiagramDefs from './DiagramDefs.astro';
+import PlanarArm from './PlanarArm.astro';
+import Rich from './Rich.astro';
+
+const uid = 'so100';
+
+// ---- left: schematic SO-100 side view (coordinates in its own frame, shifted by +50 below)
+const pan = { x: 105, y: 280 };
+const shoulder = { x: 105, y: 232 };
+const elbow = { x: 165, y: 125 };
+const wrist = { x: 285, y: 160 };
+const roll = { x: 312, y: 168 };
+const jawBase = { x: 328, y: 173 };
+---
+<svg class="dg" viewBox="0 0 820 340" role="img" aria-label="The SO-100 arm with its shoulder pan, wrist flex and wrist roll joints locked, reduced to a two-link planar manipulator with joint angles theta 1 and theta 2" xmlns="http://www.w3.org/2000/svg">
+  <title>SO-100 reduced to a 2-DoF planar manipulator</title>
+  <DiagramDefs uid={uid} />
+
+  <!-- panel titles -->
+  <text class="dg-t dg-t-title" x="230" y="28" text-anchor="middle">SO-100 · 5 + 1 DoF</text>
+  <text class="dg-t dg-t-title" x="630" y="28" text-anchor="middle">Planar abstraction · 2 DoF</text>
+  <line class="dg-line-muted dg-dash dg-thin" x1="432" y1="48" x2="432" y2="290"></line>
+
+  <!-- ============ LEFT: physical arm ============ -->
+  <g transform="translate(50,0)">
+    <!-- base -->
+    <rect class="dg-body" x="62" y="296" width="86" height="14" rx="3"></rect>
+    <!-- shoulder pan turntable (locked) -->
+    <rect class="dg-body" x="80" y="268" width="50" height="28" rx="4"></rect>
+    <ellipse class="dg-joint-locked" cx={pan.x} cy={pan.y - 14} rx="22" ry="6"></ellipse>
+    <!-- shoulder column -->
+    <line class="dg-link" x1={pan.x} y1={pan.y - 12} x2={shoulder.x} y2={shoulder.y}></line>
+    <!-- upper arm, forearm -->
+    <line class="dg-link" x1={shoulder.x} y1={shoulder.y} x2={elbow.x} y2={elbow.y}></line>
+    <line class="dg-link" x1={elbow.x} y1={elbow.y} x2={wrist.x} y2={wrist.y}></line>
+    <!-- wrist + gripper -->
+    <line class="dg-link" x1={wrist.x} y1={wrist.y} x2={jawBase.x} y2={jawBase.y} style="stroke-width:4"></line>
+    <line class="dg-link" x1={jawBase.x} y1={jawBase.y} x2={jawBase.x + 26} y2={jawBase.y - 14} style="stroke-width:3.5"></line>
+    <line class="dg-link" x1={jawBase.x} y1={jawBase.y} x2={jawBase.x + 26} y2={jawBase.y + 14} style="stroke-width:3.5"></line>
+
+    <!-- joints: locked (dashed, hollow) vs active (filled) -->
+    <circle class="dg-joint" cx={shoulder.x} cy={shoulder.y} r="9"></circle>
+    <circle class="dg-joint" cx={elbow.x} cy={elbow.y} r="9"></circle>
+    <circle class="dg-joint-locked" cx={wrist.x} cy={wrist.y} r="8"></circle>
+    <circle class="dg-joint-locked" cx={roll.x} cy={roll.y} r="6"></circle>
+
+    <!-- labels -->
+    <text class="dg-t dg-t-sm dg-t-muted" x={pan.x + 38} y={pan.y - 10}>shoulder pan</text>
+    <text class="dg-t dg-t-sm dg-t-muted dg-mono" style="font-size:10.5px" x={pan.x + 38} y={pan.y + 4}>locked</text>
+
+    <text class="dg-t dg-t-sm dg-bold dg-t-accent" x={shoulder.x - 18} y={shoulder.y - 8} text-anchor="end">shoulder lift</text>
+    <text class="dg-t dg-t-accent dg-math" x={shoulder.x - 18} y={shoulder.y + 10} text-anchor="end"><Rich text="θ_1" /></text>
+
+    <text class="dg-t dg-t-sm dg-bold dg-t-accent" x={elbow.x - 4} y={elbow.y - 28} text-anchor="middle">elbow flex</text>
+    <text class="dg-t dg-t-accent dg-math" x={elbow.x - 4} y={elbow.y - 11} text-anchor="middle"><Rich text="θ_2" /></text>
+
+    <text class="dg-t dg-t-sm dg-t-muted" x={wrist.x - 2} y={wrist.y - 22} text-anchor="middle">wrist flex</text>
+    <text class="dg-t dg-t-sm dg-t-muted dg-mono" style="font-size:10.5px" x={wrist.x - 2} y={wrist.y - 9} text-anchor="middle">locked</text>
+
+    <text class="dg-t dg-t-sm dg-t-muted" x={roll.x - 14} y={roll.y + 36} text-anchor="middle">wrist roll</text>
+    <text class="dg-t dg-t-sm dg-t-muted dg-mono" style="font-size:10.5px" x={roll.x - 14} y={roll.y + 49} text-anchor="middle">locked</text>
+    <line class="dg-line-muted dg-thin" x1={roll.x - 8} y1={roll.y + 9} x2={roll.x - 12} y2={roll.y + 22}></line>
+
+    <text class="dg-t dg-t-sm dg-t-muted" x={jawBase.x + 40} y={jawBase.y + 38} text-anchor="middle">gripper</text>
+    <line class="dg-line-muted dg-thin" x1={jawBase.x + 30} y1={jawBase.y + 16} x2={jawBase.x + 36} y2={jawBase.y + 26}></line>
+  </g>
+
+  <!-- ============ arrow between panels ============ -->
+  <line class="dg-line-muted" x1="416" y1="170" x2="448" y2="170" marker-end={`url(#${uid}-arrow-muted)`} style="stroke-width:2"></line>
+
+  <!-- ============ RIGHT: planar abstraction ============ -->
+  <g>
+    <!-- ground -->
+    <line class="dg-line-muted" x1="470" y1="296" x2="800" y2="296"></line>
+    <rect fill={`url(#${uid}-hatch)`} x="470" y="296" width="330" height="8" opacity="0.6"></rect>
+
+    <PlanarArm uid={uid} x={540} y={274} l={115} t1={58} t2={-52} lengthLabels eeLabel foot={false} lSide={-1} />
+    <!-- pedestal -->
+    <line class="dg-link" x1="540" y1="274" x2="540" y2="296" style="stroke-width:6"></line>
+    <circle class="dg-joint" cx="540" cy="274" r="8"></circle>
+    <text class="dg-t dg-t-sm dg-t-muted dg-mono" style="font-size:10.5px" x="560" y="316">base</text>
+  </g>
+
+  <!-- ============ legend ============ -->
+  <g transform="translate(40,322)">
+    <circle class="dg-joint" cx="6" cy="-4" r="6"></circle>
+    <text class="dg-t dg-t-sm" x="18" y="0">active actuator</text>
+    <circle class="dg-joint-locked" cx="150" cy="-4" r="6"></circle>
+    <text class="dg-t dg-t-sm" x="162" y="0">restrained joint</text>
+    <line class="dg-link" x1="296" y1="-4" x2="322" y2="-4" style="stroke-width:4"></line>
+    <text class="dg-t dg-t-sm" x="330" y="0">rigid link (length <tspan class="dg-math" font-style="italic">l</tspan>)</text>
+  </g>
+</svg>

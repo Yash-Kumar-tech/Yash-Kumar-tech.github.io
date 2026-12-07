@@ -1,0 +1,65 @@
+---
+title: "SteerLM: Understanding Autoregressive Generation Through Attention Steering"
+description: "Using pre-softmax attention steering on SmolLM2-135M as an interactive lens into how causal attention links previous words to the next token."
+pubDate: 2026-12-06
+tags: ["LLM", "Attention", "Inference", "Systems"]
+featured: true
+category: "AI & Systems"
+readingTime: "6 min read"
+---
+
+import SteerLMDemo from '../../components/SteerLMDemo.astro';
+
+Prompting only nudges a language model from the outside—leaving how it actually weighs earlier words in the prompt as a black box. Inside an autoregressive transformer, **Multi-Head Attention** is the mechanism that decides how strongly each prior token shapes the next one. This post is a small, interactive exploration of that mechanism: by adding a manual bias to pre-softmax attention scores at inference time, we can directly observe how shifting focus toward (or away from) a single earlier word changes what the model generates next.
+
+## Interactive Demo
+
+Move the **bias strength** slider below to see how adding a positive or negative pre-softmax bias to a single token (`"winter"` or `"rain"`) shifts `SmolLM2-135M`'s continuation—from negative repulsion (`-3.5`), to baseline (`0.0`), to the fluent sweet spot (`+2.5`), to over-steered (`+4.5`). For full interactive control (custom prompts, draggable handles, cursor rewind, and side-by-side **Compare**), open the standalone **Full web app** in the top-right.
+
+<SteerLMDemo />
+
+## 1. Autoregressive Generation & Attention Steering
+
+In autoregressive (AR) decoding, a language model predicts the next token $x_T$ conditioned on all preceding tokens $x_{1:T-1}$. At every layer, each token produces query, key, and value vectors $Q_i, K_i, V_i$, and standard causal attention computes a weighted mixture over past values:
+
+$$
+\text{Attn}(Q, K, V) = \text{softmax}\left(\frac{QK^T}{\sqrt{d_k}} + M_{\text{causal}}\right)V
+$$
+
+To probe how strongly a particular span of earlier tokens affects $x_T$, we add a bias matrix $B$ directly to the pre-softmax scores:
+
+$$
+\text{Attn}(Q, K, V) = \text{softmax}\left(\frac{QK^T}{\sqrt{d_k}} + M_{\text{causal}} + B\right)V
+$$
+
+where $B_{i, j} = w \in [-5, +5]$ for every key index $j$ inside a chosen steering span $[a, b)$, and $0$ elsewhere. Because a higher attention score gives a token more weight when forming the next-token representation, a positive bias ($w > 0$) pulls generation toward the selected word, while a negative bias ($w < 0$) pushes it away.
+
+**Note (Why pre-softmax?):** Adding $w$ before the softmax—rather than reweighting probabilities afterward—smoothly shifts relative attention mass while preserving exact row-wise normalization (weights still sum to $1$). It also handles negative weights ($w < 0$) naturally, suppressing attention to a span without breaking the distribution.
+
+## 2. What Steering Reveals About Attention & AR Generation
+
+Treating attention bias as a probe rather than a product feature exposes a few useful properties of how autoregressive transformers route context:
+
+### 2.1 The Sweet Spot and Attention Collapse
+
+At moderate biases (roughly $-2.5$ to $+2.5$), the model weaves the steered concept smoothly into its continuation while preserving grammar and narrative flow. In the lighthouse prompt above, nudging `"winter"` with $+2.5$ pulls the story directly into winter imagery—*"the cold had been biting hard at the time"* and *"white walls"*—without breaking tone.
+
+Push much past $+3.5$ to $+5.0$, however, and the model enters **attention collapse**. Forcing every head and layer to over-attend to a single key crowds out the syntactic and positional heads responsible for coherence. At $+4.5$ on `"winter"`, the story abruptly derails into weather-report statistics (*"7 degrees Celsius to 68 degrees Fahrenheit"*). Larger models are generally more resilient to moderate perturbations, though extreme pre-softmax biases will eventually overwhelm their routing as well.
+
+### 2.2 Negative Steering & Distributed Context
+
+Allowing $w < 0$ lets us test the inverse question: what happens when we tell the model to ignore a word? Setting $w = -3.5$ on `"winter"` steers the lighthouse continuation away from cold or snow toward *"walked away from the ship"* and *"drifted down the river into the bay"*; similarly, $-3.5$ on `"rain"` in the alley prompt suppresses wet imagery (*"his face was as black as the sun"*).
+
+Even so, negative steering is noticeably subtler than positive steering. Even when direct key-query routing to `"winter"` is suppressed, neighboring words like `"lighthouse"`, `"storm"`, and `"barometer"` still carry maritime and weather associations. That asymmetry is a clean demonstration of **distributed context**: meaning in a transformer isn't stored solely inside one token's key vector, but smeared across surrounding residual states.
+
+### 2.3 Path Dependence & KV-Cache Inertia
+
+Standard LLMs generate autoregressively, one token at a time (setting aside multi-token prediction or diffusion LMs). During decoding, each token's key and value vectors are computed once and frozen in the KV cache—under whatever attention bias was active at that step.
+
+Consequently, changing a handle mid-generation only alters queries from the current cursor onward; earlier cached states keep their original routing. Rewinding the cursor to an earlier word and flipping a handle (or running the **Compare** view side-by-side) makes this path dependence visible: a small shift in attention at a single early branching token can send two identical prefixes down completely different trajectories.
+
+## 3. Architecture Notes & Trying It Yourself
+
+This exploration uses `SmolLM2-135M` purely for convenience—it is small and fast enough to run locally on a CPU or directly in a browser via WASM (`onnxruntime-web`), while still remaining coherent under moderate steering. The underlying mechanism is not unique to `SmolLM2`: larger transformers rely on the same causal attention formulation and exhibit similar dynamics.
+
+If you want to experiment with dragging handles onto your own prompts, rewinding cursors, or watching steered and unsteered streams diverge side-by-side, try the standalone on-device app at [SteerLM](https://yash-kumar-tech.github.io/steer-lm-web/) (source code on GitHub at [Yash-Kumar-tech/steer-lm-web](https://github.com/Yash-Kumar-tech/steer-lm-web)).

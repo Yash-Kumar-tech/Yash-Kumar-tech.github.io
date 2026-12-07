@@ -21,6 +21,9 @@ pnpm-debug.log*
 # Windows thumbnail cache
 Thumbs.db
 
+# Local-only large ONNX weights for testing (hosted on Hugging Face Hub)
+public/models/
+
 # Local-only blog & reading drafts (kept locally, not pushed to GitHub)
 src/content/blog/2026-11-neural-thickets.mdx
 src/content/reading/jepa.mdx

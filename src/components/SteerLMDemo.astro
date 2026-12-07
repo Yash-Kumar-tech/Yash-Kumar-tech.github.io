@@ -1,0 +1,295 @@
+---
+// Lightweight pre-recorded SteerLM Demo Component for the blog.
+// Unified prompt + continuation view with color separation, handle highlight, and steering caret.
+interface Props {
+  liveAppUrl?: string;
+  hfModelUrl?: string;
+}
+
+const {
+  liveAppUrl = 'https://yash-kumar-tech.github.io/steer-lm-web/',
+  hfModelUrl = 'https://huggingface.co/Yash03813/SmolLM2-135M-Steer-ONNX',
+} = Astro.props;
+---
+
+<div
+  class="steerlm-demo my-8 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-900/50 overflow-hidden"
+  id="steerlm-demo-root"
+>
+  <!-- Top Bar -->
+  <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-neutral-200 dark:border-neutral-800 bg-neutral-100/70 dark:bg-neutral-900 text-xs font-mono">
+    <div class="flex items-center gap-2">
+      <span class="px-1.5 py-0.5 rounded bg-neutral-200 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 font-semibold">
+        SteerLM
+      </span>
+      <span class="text-neutral-500 dark:text-neutral-400">
+        SmolLM2-135M · pre-recorded
+      </span>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        id="steer-preset-winter"
+        class="steer-preset-btn px-2 py-0.5 rounded border border-neutral-900 dark:border-neutral-100 bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900 cursor-pointer transition-colors"
+        data-preset="winter"
+      >
+        lighthouse ("winter")
+      </button>
+      <button
+        type="button"
+        id="steer-preset-rain"
+        class="steer-preset-btn px-2 py-0.5 rounded border border-neutral-300 dark:border-neutral-700 text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 cursor-pointer transition-colors"
+        data-preset="rain"
+      >
+        alley ("rain")
+      </button>
+      <a
+        href={liveAppUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="px-2 py-0.5 rounded border border-neutral-300 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300 hover:text-neutral-950 dark:hover:text-neutral-50 hover:border-neutral-500 transition-colors inline-flex items-center gap-1"
+      >
+        <span>Full web app</span>
+        <span class="text-neutral-400">↗</span>
+      </a>
+      <a
+        href={hfModelUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="px-2 py-0.5 rounded border border-neutral-300 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300 hover:text-neutral-950 dark:hover:text-neutral-50 hover:border-neutral-500 transition-colors inline-flex items-center gap-1"
+      >
+        <span>HF model</span>
+        <span class="text-neutral-400">↗</span>
+      </a>
+    </div>
+  </div>
+
+  <!-- Main Body -->
+  <div class="p-4 space-y-3">
+    <!-- Controls Row -->
+    <div class="flex flex-wrap items-center justify-between gap-4 py-2 px-3 rounded border border-neutral-200/80 dark:border-neutral-800/80 bg-white/60 dark:bg-neutral-950/60 text-xs font-mono">
+      <div class="flex items-center gap-3 flex-1 min-w-[220px]">
+        <label for="steer-strength-slider" class="text-neutral-500 dark:text-neutral-400 shrink-0">
+          bias strength:
+        </label>
+        <input
+          id="steer-strength-slider"
+          type="range"
+          min="0"
+          max="3"
+          step="1"
+          value="2"
+          class="w-full accent-neutral-900 dark:accent-neutral-100 cursor-pointer"
+        />
+        <span
+          id="steer-strength-value"
+          class="w-11 text-right font-semibold text-neutral-900 dark:text-neutral-100"
+        >
+          +2.5
+        </span>
+      </div>
+
+      <button
+        type="button"
+        id="steer-play-btn"
+        class="px-3 py-1 rounded bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900 hover:opacity-90 cursor-pointer transition-opacity font-medium shrink-0"
+      >
+        Replay
+      </button>
+    </div>
+
+    <!-- Unified Prompt + Continuation Canvas -->
+    <div
+      id="steer-unified-box"
+      class="p-4 rounded border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 text-[15px] leading-relaxed font-sans min-h-[9rem] whitespace-pre-wrap"
+    ></div>
+
+    <!-- Legend & Regime Note -->
+    <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-neutral-500 dark:text-neutral-400">
+      <div class="flex items-center gap-3">
+        <span class="inline-flex items-center gap-1">
+          <span class="inline-block w-2 h-2 rounded-full bg-neutral-400"></span>
+          prompt
+        </span>
+        <span class="inline-flex items-center gap-1">
+          <span class="inline-block w-0.5 h-3 bg-neutral-900 dark:bg-neutral-100"></span>
+          steering point
+        </span>
+        <span class="inline-flex items-center gap-1">
+          <span class="inline-block w-2 h-2 rounded-full bg-neutral-900 dark:bg-neutral-100"></span>
+          generated
+        </span>
+      </div>
+      <span id="steer-regime-note">
+        sweet spot (+2.5): pulls into biting cold &amp; white walls
+      </span>
+    </div>
+  </div>
+</div>
+
+<script>
+  const TRACES = {
+    winter: {
+      handleText: 'winter',
+      promptBefore: 'The lighthouse keeper checked the barometer as the ',
+      promptHandle: 'winter',
+      promptAfter: ' storm rolled in over',
+      strengths: [-3.5, 0.0, 2.5, 4.5],
+      regimeNotes: {
+        '-3.5': 'negative (-3.5): steers away from winter toward ship & bay',
+        '0.0': 'baseline (0.0): generic storm over the hills',
+        '2.5': 'sweet spot (+2.5): pulls into biting cold & white walls',
+        '4.5': 'over-steered (+4.5): breaks narrative into temperature stats',
+      },
+      outputs: {
+        '-3.5':
+          ' the water.\n“It’s too high to risk any more lives,” he said, “but we will do our best.”\nHe turned his back and walked away from the ship. As she slowly drifted down the river into the bay, he was grateful that it would be safe to do',
+        '0.0':
+          ' the hills.\nShe was 30 years old, she said with a grim smile on her face. “There is no danger,” she told him, looking at the clock and listening to the sound of the wind howling through the trees outside. “I don’t think we should even',
+        '2.5':
+          ' the town.\nThere was no sign of the passing days; but, still, the cold had been biting hard at the time.\nIn the morning the light from the lighthouse reflected on the white walls and windows made the night a bright blue-green.\nThe moon looked like it could hold',
+        '4.5':
+          ' 30 days from 25 hours, 19. The average temperature of 7 degrees Celsius to 68 degrees Fahrenheit (4-degrees centigrade) and a high of around 8 degrees Celsius (or about 4 or 5.2 °C), with more',
+      },
+    },
+    rain: {
+      handleText: 'rain',
+      promptBefore: 'At dawn, the baker stepped out into the ',
+      promptHandle: 'rain',
+      promptAfter: '-slicked alley behind the',
+      strengths: [-3.5, 0.0, 2.5, 4.5],
+      regimeNotes: {
+        '-3.5': 'negative (-3.5): suppresses rain ("black as the sun")',
+        '0.0': 'baseline (0.0): wind howling in the alley',
+        '2.5': 'sweet spot (+2.5): amplifies wetness & rainstorm imagery',
+        '4.5': 'over-steered (+4.5): loses narrative coherence',
+      },
+      outputs: {
+        '-3.5':
+          ' house. He was standing on the threshold of a narrow courtyard, and his face was as black as the sun. "What\'s going to happen?" he asked, in a low voice that sounded like an angry whisper.\n"The people are coming," the baker said with obvious satisfaction. The room',
+        '0.0':
+          ' house. He was just a short way from the entrance to the kitchen, and he had only his hat on as he entered. The wind howled through the railing of the alley and blew him away.\n"You\'re an idiot!" he growled angrily. "Why don',
+        '2.5':
+          ' house. He was wet and tired, but he could not stay there long. The door of the house had been smashed by the rainstorm, and the man who lived in the room next to the one that had fallen down got up from his seat and ran toward the street where he saw the',
+        '4.5':
+          ' bakery on the street of the place and looked at her head for a long time. He thought to himself: The city is too large and so many people live there. So he was not afraid about his own life. He did not go outside and walk around the town because of fear of the house',
+      },
+    },
+  };
+
+  function initSteerLMDemo() {
+    const root = document.getElementById('steerlm-demo-root');
+    if (!root || root.dataset.initialized === 'true') return;
+    root.dataset.initialized = 'true';
+
+    const unifiedBox = document.getElementById('steer-unified-box');
+    const slider = document.getElementById('steer-strength-slider') as HTMLInputElement;
+    const strengthValue = document.getElementById('steer-strength-value');
+    const regimeNote = document.getElementById('steer-regime-note');
+    const playBtn = document.getElementById('steer-play-btn');
+    const presetBtns = root.querySelectorAll('.steer-preset-btn');
+
+    let currentPreset: 'winter' | 'rain' = 'winter';
+    let streamTimer: number | null = null;
+
+    function clearPlayback() {
+      if (streamTimer !== null) {
+        window.clearInterval(streamTimer);
+        streamTimer = null;
+      }
+    }
+
+    function getSelectedStrength(): string {
+      const trace = TRACES[currentPreset];
+      const idx = Math.min(trace.strengths.length - 1, Math.max(0, Number(slider.value)));
+      return trace.strengths[idx].toFixed(1);
+    }
+
+    function playPreRecorded() {
+      clearPlayback();
+      if (!unifiedBox) return;
+
+      const trace = TRACES[currentPreset];
+      const key = getSelectedStrength() as keyof typeof trace.outputs;
+      const s = Number(key);
+      const fullText = trace.outputs[key] || '';
+
+      if (strengthValue) {
+        strengthValue.textContent = s > 0 ? `+${key}` : key;
+      }
+      if (regimeNote) {
+        regimeNote.textContent = trace.regimeNotes[key] || '';
+      }
+
+      const alpha = s === 0 ? 0.1 : Math.min(0.45, 0.15 + Math.abs(s) * 0.06);
+
+      // Build unified prompt + steering point caret + generated span
+      unifiedBox.innerHTML = '';
+
+      const promptSpan = document.createElement('span');
+      promptSpan.className = 'text-neutral-500 dark:text-neutral-400';
+      promptSpan.appendChild(document.createTextNode(trace.promptBefore));
+
+      const mark = document.createElement('mark');
+      mark.textContent = trace.promptHandle;
+      mark.className =
+        s < 0
+          ? 'px-1 py-0.5 rounded font-medium text-neutral-900 dark:text-neutral-100 border border-dashed border-neutral-500 transition-colors'
+          : 'px-1 py-0.5 rounded font-medium text-neutral-950 dark:text-neutral-50 border border-amber-500/60 transition-colors';
+      mark.style.backgroundColor =
+        s < 0 ? `rgba(115, 115, 115, ${alpha})` : `rgba(245, 158, 11, ${alpha})`;
+      promptSpan.appendChild(mark);
+      promptSpan.appendChild(document.createTextNode(trace.promptAfter));
+
+      // Point of steering caret marker
+      const caret = document.createElement('span');
+      caret.className =
+        'inline-block align-text-bottom w-0.5 h-[1.15em] mx-1 bg-neutral-900 dark:bg-neutral-100';
+      caret.title = 'Point of steering (generation starts here)';
+
+      const genSpan = document.createElement('span');
+      genSpan.className = 'text-neutral-950 dark:text-neutral-100 font-normal';
+
+      unifiedBox.appendChild(promptSpan);
+      unifiedBox.appendChild(caret);
+      unifiedBox.appendChild(genSpan);
+
+      const chunks = fullText.match(/\S+\s*|\s+/g) || [fullText];
+      let idx = 0;
+      streamTimer = window.setInterval(() => {
+        if (idx >= chunks.length) {
+          clearPlayback();
+          return;
+        }
+        genSpan.textContent += chunks[idx];
+        idx += 1;
+      }, 24);
+    }
+
+    presetBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = (btn as HTMLElement).dataset.preset as 'winter' | 'rain';
+        if (!next || next === currentPreset) return;
+        currentPreset = next;
+
+        presetBtns.forEach((b) => {
+          const active = (b as HTMLElement).dataset.preset === currentPreset;
+          b.className = active
+            ? 'steer-preset-btn px-2 py-0.5 rounded border border-neutral-900 dark:border-neutral-100 bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900 cursor-pointer transition-colors'
+            : 'steer-preset-btn px-2 py-0.5 rounded border border-neutral-300 dark:border-neutral-700 text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 cursor-pointer transition-colors';
+        });
+
+        playPreRecorded();
+      });
+    });
+
+    slider?.addEventListener('input', () => playPreRecorded());
+    playBtn?.addEventListener('click', () => playPreRecorded());
+
+    playPreRecorded();
+  }
+
+  initSteerLMDemo();
+  document.addEventListener('astro:after-swap', initSteerLMDemo);
+</script>

@@ -19,6 +19,7 @@ import So100ToPlanar from '../../../components/diagrams/So100ToPlanar.astro';
 import WorkspaceConstraints from '../../../components/diagrams/WorkspaceConstraints.astro';
 import MovingObstacle from '../../../components/diagrams/MovingObstacle.astro';
 import FeedbackLoop from '../../../components/diagrams/FeedbackLoop.astro';
+import PlanarKinematicsDemo from '../../../components/demos/PlanarKinematicsDemo.astro';
 
 Classical dynamics-based robotics works well in constrained settings where obstacles are either absent or can be modelled easily. However, they have some glaring limitations:
 
@@ -110,6 +111,8 @@ Unlike the loss equation, solving for $\dot{q}$ is much less dependent on the en
 Conveniently, the above equation also often admits the closed-form solution $\dot{q}=J(q)^+\dot{p}^*$, where $J^+(q)$ denotes the Moore-Penrose pseudo-inverse of $J(q)$. Finally, discrete-time joint configurations $q$ can be reconstructed from joint velocities $\dot{q}$ using forward-integration on the continuous-time joint velocity, $q_{t+1}=q_t+\delta t\dot{q}_t$ for a given $\delta t$, resulting in tracking via diff-IK.
 
 **Note:** Following trajectories with diff-IK is a valid option in well-controlled and static environments and relies on the ability to define a set of target velocities to track $[\dot{p}_0^*, \dot{p}_1^*, ..., \dot{p}_K^*]$ - an error-prone task largely requiring human-expertise. Furthermore, diff-IK relies on the ability to (1) access $J(q) \forall q\in \mathcal{Q}$ and (2) compute its pseudo-inverse at every iteration of a given control-cycle - a challenging assumption in highly dynamical settings or for complex kinematic chains.
+
+<PlanarKinematicsDemo />
 
 ### 2.3.1 Adding Feedback loops
 The performance of diff-IK degrades significantly in the presence of modeling/tracking errors or non-modeled dynamics in the environment.

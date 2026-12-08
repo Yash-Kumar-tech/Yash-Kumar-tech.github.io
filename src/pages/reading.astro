@@ -22,21 +22,78 @@ const readingList = readingEntries.map((entry) => ({
   series: entry.data.series,
 }));
 
-// Sort order: Reading first, then To Read, then Read, then year descending, then series order ascending
+// Group multi-part series into a single list card with progress tracking
+interface DisplayReadingItem {
+  id: string;
+  slug: string;
+  title: string;
+  author: string;
+  status: ReadingStatus;
+  tags: string[];
+  description?: string;
+  url?: string;
+  year?: number;
+  type?: string;
+  searchableExtra?: string;
+  seriesProgress?: {
+    read: number;
+    total: number;
+  };
+}
+
+const seriesMap = new Map<string, typeof readingList>();
+const displayItems: DisplayReadingItem[] = [];
+
+for (const item of readingList) {
+  if (item.series) {
+    const list = seriesMap.get(item.series.name) || [];
+    list.push(item);
+    seriesMap.set(item.series.name, list);
+  } else {
+    displayItems.push(item);
+  }
+}
+
+for (const [seriesName, parts] of seriesMap.entries()) {
+  const ordered = [...parts].sort((a, b) => (a.series?.order ?? 0) - (b.series?.order ?? 0));
+  const first = ordered[0];
+  const readParts = ordered.filter((p) => p.status === 'Read').length;
+  const anyReading = ordered.some((p) => p.status === 'Reading');
+  const derivedStatus: ReadingStatus =
+    readParts === ordered.length ? 'Read' : readParts > 0 || anyReading ? 'Reading' : 'To Read';
+  const mergedTags = Array.from(new Set(ordered.flatMap((p) => p.tags)));
+
+  displayItems.push({
+    id: `series-${seriesName}`,
+    slug: first.slug,
+    title: seriesName,
+    author: first.author,
+    status: derivedStatus,
+    tags: mergedTags,
+    description: `${ordered.length}-part series · starts with ${first.title}`,
+    url: first.url,
+    year: first.year,
+    type: first.type,
+    searchableExtra: ordered.map((p) => `${p.title} ${p.description || ''}`).join(' '),
+    seriesProgress: {
+      read: readParts,
+      total: ordered.length,
+    },
+  });
+}
+
+// Sort order: Reading first, then To Read, then Read, then year descending
 const statusPriority: Record<ReadingStatus, number> = {
   'Reading': 1,
   'To Read': 2,
   'Read': 3,
 };
 
-const sortedList = [...readingList].sort((a, b) => {
+const sortedList = [...displayItems].sort((a, b) => {
   const statusDiff = statusPriority[a.status] - statusPriority[b.status];
   if (statusDiff !== 0) return statusDiff;
   const yearDiff = (b.year || 0) - (a.year || 0);
   if (yearDiff !== 0) return yearDiff;
-  if (a.series && b.series && a.series.name === b.series.name) {
-    return a.series.order - b.series.order;
-  }
   return a.title.localeCompare(b.title);
 });
 
@@ -249,7 +306,7 @@ const secondaryTags = rankedTags.slice(TOP_TAG_COUNT).sort((a, b) => a.localeCom
       {
         sortedList.map((item) => {
           const tagsJson = JSON.stringify(item.tags);
-          const searchableText = `${item.title} ${item.author} ${item.description || ''} ${item.tags.join(' ')} ${item.status} ${item.type || ''} ${item.series?.name || ''}`.toLowerCase();
+          const searchableText = `${item.title} ${item.author} ${item.description || ''} ${item.tags.join(' ')} ${item.status} ${item.type || ''} ${item.searchableExtra || ''}`.toLowerCase();
 
           return (
             <article
@@ -258,11 +315,17 @@ const secondaryTags = rankedTags.slice(TOP_TAG_COUNT).sort((a, b) => a.localeCom
               data-tags={tagsJson}
               data-search={searchableText}
             >
-              {item.series && (
-                <div class="mb-1 flex items-center gap-1.5 text-[11px] font-mono text-neutral-400 dark:text-neutral-500">
-                  <span class="uppercase tracking-wider">Part {item.series.order}</span>
+              {item.seriesProgress && (
+                <div class="mb-1 flex items-center gap-2 text-[11px] font-mono text-neutral-400 dark:text-neutral-500">
+                  <span class="uppercase tracking-wider">Series</span>
                   <span>•</span>
-                  <span>{item.series.name}</span>
+                  <span>{item.seriesProgress.read}/{item.seriesProgress.total} parts read</span>
+                  <span class="inline-block w-16 h-1.5 rounded-full bg-neutral-200 dark:bg-neutral-800 overflow-hidden">
+                    <span
+                      class="block h-full bg-neutral-700 dark:bg-neutral-300 rounded-full"
+                      style={`width: ${Math.round((item.seriesProgress.read / item.seriesProgress.total) * 100)}%`}
+                    />
+                  </span>
                 </div>
               )}
               <!-- Title and Status Row -->

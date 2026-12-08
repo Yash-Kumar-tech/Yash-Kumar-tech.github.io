@@ -351,6 +351,8 @@ p code, li code {
   --dg-accent-soft: rgba(37, 99, 235, 0.12);
   --dg-warn: #dc2626;
   --dg-warn-soft: rgba(220, 38, 38, 0.1);
+  --dg-amber: #d97706;
+  --dg-amber-soft: rgba(217, 119, 6, 0.14);
   display: block;
   width: 100%;
   height: auto;
@@ -367,6 +369,8 @@ p code, li code {
   --dg-accent-soft: rgba(96, 165, 250, 0.16);
   --dg-warn: #f87171;
   --dg-warn-soft: rgba(248, 113, 113, 0.14);
+  --dg-amber: #fbbf24;
+  --dg-amber-soft: rgba(251, 191, 36, 0.16);
 }
 
 /* text */
@@ -413,3 +417,12 @@ p code, li code {
 .dg-node-warn { fill: var(--dg-warn-soft); stroke: var(--dg-warn); stroke-width: 1.5; }
 .dg-node-muted { fill: var(--dg-surface); stroke: var(--dg-muted); stroke-width: 1.5; }
 .dg-group { fill: none; stroke: var(--dg-muted); stroke-width: 1.25; stroke-dasharray: 6 5; }
+
+/* amber tone (human-in-the-loop / highlights) */
+.dg-t-amber { fill: var(--dg-amber); }
+.dg-fill-amber { fill: var(--dg-amber); }
+.dg-line-amber { fill: none; stroke: var(--dg-amber); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.dg-node-amber { fill: var(--dg-amber-soft); stroke: var(--dg-amber); stroke-width: 1.5; }
+.dg-badge { fill: var(--dg-surface); stroke: var(--dg-muted); stroke-width: 1.2; }
+.dg-box { fill: none; stroke: var(--dg-ink); stroke-width: 1.5; }
+.dg-box-accent { fill: var(--dg-accent-soft); stroke: var(--dg-accent); stroke-width: 1.5; }

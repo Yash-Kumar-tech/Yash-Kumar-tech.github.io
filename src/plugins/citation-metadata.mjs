@@ -38,6 +38,34 @@ export const KNOWN_CITATIONS = {
     venue: 'NeurIPS 2017 / arXiv:1706.03762',
     url: 'https://arxiv.org/abs/1706.03762',
   },
+  '1910.07113': {
+    title: "Solving Rubik's Cube with a Robot Hand",
+    authors: 'Ilge Akkaya, Marcin Andrychowicz, Maciek Chociej, et al.',
+    year: 2019,
+    venue: 'arXiv:1910.07113',
+    url: 'https://arxiv.org/abs/1910.07113',
+  },
+  akkaya2019solving: {
+    title: "Solving Rubik's Cube with a Robot Hand",
+    authors: 'Ilge Akkaya, Marcin Andrychowicz, Maciek Chociej, et al.',
+    year: 2019,
+    venue: 'arXiv:1910.07113',
+    url: 'https://arxiv.org/abs/1910.07113',
+  },
+  tiboni2024domain: {
+    title: 'Domain Randomization via Entropy Maximization',
+    authors: "Gabriele Tiboni, Pascal Klink, Jan Peters, Tatiana Tommasi, Carlo D'Eramo, Georgia Chalvatzaki",
+    year: 2024,
+    venue: 'ICLR 2024, pp. 19841–19863',
+    url: undefined,
+  },
+  luo2024serl: {
+    title: 'SERL: A Software Suite for Sample-Efficient Robotic Reinforcement Learning',
+    authors: 'Jianlan Luo, Zheyuan Hu, Charles Xu, et al.',
+    year: 2024,
+    venue: 'ICRA 2024, pp. 16961–16969',
+    url: undefined,
+  },
 };
 
 /**

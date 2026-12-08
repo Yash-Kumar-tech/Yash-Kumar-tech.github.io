@@ -1,0 +1,595 @@
+---
+/**
+ * Planar 2-link arm playground (02-classical-robotics.mdx): FK, IK and diff-IK tabs.
+ * Maths lives in ./kinematics.ts; this file draws the scene and wires up the controls.
+ * The math frame is y-up in units of l; the SVG puts the base at (CX, CY), SCALE px per l.
+ */
+import DiagramDefs from '../diagrams/DiagramDefs.astro';
+import { joints, type Vec2 } from './kinematics';
+
+const L = 1;
+const SCALE = 75;
+const CX = 280;
+const CY = 190;
+const WIDTH = 560;
+const HEIGHT = 380;
+const REACH = 2 * L * SCALE; // radius of the reachable disk, in px
+
+// initial pose, drawn on the server so there is no flash; the FK slider defaults match it
+const INITIAL_Q: Vec2 = [(50 * Math.PI) / 180, (-70 * Math.PI) / 180];
+const toSvg = (v: Vec2): Vec2 => [CX + v[0] * SCALE, CY - v[1] * SCALE];
+const arm = joints(INITIAL_Q, L);
+const [base, elbow, ee] = [arm.base, arm.elbow, arm.ee].map(toSvg);
+
+const card = 'rounded border border-neutral-200/80 dark:border-neutral-800/80 bg-white/60 dark:bg-neutral-950/60 p-3';
+const tab = 'pk-tab px-2 py-0.5 rounded border cursor-pointer transition-colors';
+const button = 'px-2 py-0.5 rounded border border-neutral-300 dark:border-neutral-700 cursor-pointer';
+const sliderLabel = 'flex justify-between text-neutral-500 dark:text-neutral-400';
+const sliderValue = 'text-neutral-900 dark:text-neutral-100';
+const readout = 'space-y-1.5 text-neutral-700 dark:text-neutral-300';
+const note = 'text-[11px] text-neutral-400 dark:text-neutral-500 leading-snug';
+const row = 'flex justify-between';
+---
+
+<div
+  class="pk-demo not-prose my-8 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-900/50 overflow-hidden"
+  data-pk-demo
+  data-mode="fk"
+  data-scale={SCALE}
+  data-cx={CX}
+  data-cy={CY}
+>
+  <div class="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-neutral-200 dark:border-neutral-800 bg-neutral-100/70 dark:bg-neutral-900 text-xs font-mono">
+    <span class="px-1.5 py-0.5 rounded bg-neutral-200 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 font-semibold">2-link arm</span>
+    <button type="button" data-tab="fk" class={tab}>Forward kinematics</button>
+    <button type="button" data-tab="ik" class={tab}>Inverse kinematics</button>
+    <button type="button" data-tab="diff" class={tab}>Diff-IK</button>
+  </div>
+
+  <div class="p-3 sm:p-4 grid gap-4 md:grid-cols-[minmax(0,1fr)_240px] items-start">
+    <svg
+      class="dg pk-svg w-full h-auto"
+      style="touch-action:none"
+      viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+      role="img"
+      aria-label="Interactive two-link planar arm. In forward kinematics sliders set the joint angles; in inverse kinematics and diff-IK dragging a target moves the arm."
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <title>Planar 2-link arm</title>
+      <DiagramDefs uid="pk" />
+
+      <circle class="dg-region" cx={CX} cy={CY} r={REACH}></circle>
+      <text class="dg-t dg-t-sm dg-t-muted dg-mono" x={CX + REACH - 6} y={CY - 8} text-anchor="end">‖p‖ ≤ 2l</text>
+      <line class="dg-line-muted dg-thin" x1={CX - REACH - 12} y1={CY} x2={CX + REACH + 12} y2={CY}></line>
+      <line class="dg-line-muted dg-thin" x1={CX} y1={CY + REACH + 12} x2={CX} y2={CY - REACH - 12}></line>
+
+      <!-- FK: angle arcs -->
+      <g data-only="fk">
+        <path class="dg-line-accent pk-arc1" d=""></path>
+        <path class="dg-line-accent pk-arc2" d=""></path>
+        <line class="dg-line-muted dg-dash dg-thin pk-ext" x1={elbow[0]} y1={elbow[1]} x2={elbow[0]} y2={elbow[1]}></line>
+        <text class="dg-t dg-t-accent dg-math pk-th1" text-anchor="middle">θ₁</text>
+        <text class="dg-t dg-t-accent dg-math pk-th2" text-anchor="middle">θ₂</text>
+      </g>
+
+      <!-- Diff-IK: table and obstacle -->
+      <g data-only="diff">
+        <g class="pk-table" style="display:none">
+          <line class="dg-line" x1={CX - REACH - 20} y1={CY} x2={CX + REACH + 20} y2={CY}></line>
+          <rect fill="url(#pk-hatch)" x={CX - REACH - 20} y={CY} width={2 * REACH + 40} height="10" opacity="0.6"></rect>
+          <text class="dg-t dg-t-sm dg-t-muted dg-mono" x={CX - REACH - 14} y={CY + 24}>table · θ₁ ∈ [0, π], arm stays above</text>
+        </g>
+        <g class="pk-obstacle" style="display:none">
+          <circle class="dg-obstacle pk-obs-circle" r="10"></circle>
+          <text class="dg-t dg-t-sm dg-t-warn dg-mono" y="4" text-anchor="middle">obstacle</text>
+        </g>
+      </g>
+
+      <!-- IK: the elbow-down solution, drawn under the main arm -->
+      <g data-only="ik">
+        <line class="dg-line-muted dg-dash pk-link1b" style="stroke-width:4" x1={base[0]} y1={base[1]} x2={base[0]} y2={base[1]}></line>
+        <line class="dg-line-muted dg-dash pk-link2b" style="stroke-width:4" x1={base[0]} y1={base[1]} x2={base[0]} y2={base[1]}></line>
+        <circle class="dg-joint-locked pk-elbowb" cx={base[0]} cy={base[1]} r="8"></circle>
+      </g>
+
+      <!-- main arm: the FK pose, the IK elbow-up solution, or the simulated arm -->
+      <line class="dg-link pk-link1" x1={base[0]} y1={base[1]} x2={elbow[0]} y2={elbow[1]}></line>
+      <line class="dg-link pk-link2" x1={elbow[0]} y1={elbow[1]} x2={ee[0]} y2={ee[1]}></line>
+      <circle class="dg-joint" cx={base[0]} cy={base[1]} r="8"></circle>
+      <circle class="dg-joint pk-elbow" cx={elbow[0]} cy={elbow[1]} r="8"></circle>
+      <circle class="dg-ee pk-ee" cx={ee[0]} cy={ee[1]} r="6"></circle>
+
+      <!-- IK and diff-IK: draggable target p* -->
+      <g data-only="ik diff">
+        <g class="pk-target">
+          <circle class="dg-line-amber pk-target-part" r="10"></circle>
+          <line class="dg-line-amber pk-target-part" x1="-15" y1="0" x2="15" y2="0"></line>
+          <line class="dg-line-amber pk-target-part" x1="0" y1="-15" x2="0" y2="15"></line>
+          <text class="dg-t dg-t-amber dg-math" x="14" y="-12">p*</text>
+        </g>
+      </g>
+
+      <g data-only="ik">
+        <text class="dg-t dg-t-warn dg-mono pk-oor" x={WIDTH / 2} y="26" text-anchor="middle" style="display:none">out of reach: ‖p*‖ &gt; 2l</text>
+      </g>
+    </svg>
+
+    <div class="space-y-3 text-xs font-mono">
+      <!-- FK -->
+      <div data-only="fk" class={`space-y-3 ${card}`}>
+        <label class="block">
+          <span class={sliderLabel}><span>θ₁</span><span class={`pk-th1-val ${sliderValue}`}></span></span>
+          <input class="pk-th1-input w-full" type="range" min="-180" max="180" step="1" value="50" />
+        </label>
+        <label class="block">
+          <span class={sliderLabel}><span>θ₂</span><span class={`pk-th2-val ${sliderValue}`}></span></span>
+          <input class="pk-th2-input w-full" type="range" min="-180" max="180" step="1" value="-70" />
+        </label>
+      </div>
+      <div data-only="fk" class={`${card} ${readout}`}>
+        <div class="text-neutral-500 dark:text-neutral-400">p(q), in units of l</div>
+        <div class={row}><span>p<sub>x</sub></span><span class="pk-px"></span></div>
+        <div class={row}><span>p<sub>y</sub></span><span class="pk-py"></span></div>
+        <div class={row}><span>‖p‖</span><span class="pk-pn"></span></div>
+        <div class={`${row} border-t border-neutral-200 dark:border-neutral-800 pt-1.5`}><span>det J / l²</span><span class="pk-det"></span></div>
+        <div class={`pk-fk-note ${note}`}></div>
+      </div>
+
+      <!-- IK -->
+      <div data-only="ik" class={`${card} ${readout}`}>
+        <div class="text-neutral-500 dark:text-neutral-400">drag the target p* (units of l)</div>
+        <div class={row}><span>p*<sub>x</sub></span><span class="pk-tx"></span></div>
+        <div class={row}><span>p*<sub>y</sub></span><span class="pk-ty"></span></div>
+        <div class={row}><span>‖p*‖</span><span class="pk-tn"></span></div>
+        <div class="border-t border-neutral-200 dark:border-neutral-800 pt-1.5 space-y-1">
+          <div class={row}><span>elbow-up</span><span class="pk-sol-up"></span></div>
+          <div class={`${row} text-neutral-500 dark:text-neutral-400`}><span>elbow-down</span><span class="pk-sol-down"></span></div>
+        </div>
+        <div class={`pk-cos ${note}`}></div>
+      </div>
+
+      <!-- Diff-IK -->
+      <div data-only="diff" class={`space-y-3 ${card}`}>
+        <label class="block">
+          <span class={sliderLabel}><span>gain k<sub>p</sub></span><span class={`pk-kp-val ${sliderValue}`}></span></span>
+          <input class="pk-kp-input w-full" type="range" min="0.5" max="12" step="0.5" value="4" />
+        </label>
+        <label class="block">
+          <span class={sliderLabel}><span>damping λ</span><span class={`pk-lam-val ${sliderValue}`}></span></span>
+          <input class="pk-lam-input w-full" type="range" min="0.01" max="0.5" step="0.01" value="0.1" />
+        </label>
+        <label class="flex items-center gap-2 text-neutral-700 dark:text-neutral-300"><input class="pk-table-input" type="checkbox" /> table surface (θ₁ ∈ [0, π])</label>
+        <label class="flex items-center gap-2 text-neutral-700 dark:text-neutral-300"><input class="pk-obs-input" type="checkbox" /> workspace obstacle</label>
+        <div class="flex gap-2">
+          <button type="button" class={`pk-play ${button}`}>pause</button>
+          <button type="button" class={`pk-reset ${button}`}>reset</button>
+        </div>
+      </div>
+      <div data-only="diff" class={`${card} ${readout}`}>
+        <div class="text-neutral-500 dark:text-neutral-400">q̇ = J⁺(ṗ* + k<sub>p</sub>Δp)</div>
+        <div class={row}><span>‖Δp‖</span><span class="pk-err"></span></div>
+        <div class={row}><span>‖q̇‖</span><span class="pk-qdot"></span></div>
+        <div class={row}><span>|det J| / l²</span><span class="pk-det-abs"></span></div>
+        <div class={`pk-diff-note ${note}`}></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  [data-only] {
+    display: none;
+  }
+  .pk-demo[data-mode='fk'] [data-only~='fk'],
+  .pk-demo[data-mode='ik'] [data-only~='ik'],
+  .pk-demo[data-mode='diff'] [data-only~='diff'] {
+    display: revert;
+  }
+
+  .pk-tab {
+    border-color: rgb(212 212 212);
+    color: rgb(82 82 82);
+  }
+  :global(.dark) .pk-tab {
+    border-color: rgb(64 64 64);
+    color: rgb(163 163 163);
+  }
+  .pk-tab[data-active='true'] {
+    background: rgb(23 23 23);
+    border-color: rgb(23 23 23);
+    color: white;
+  }
+  :global(.dark) .pk-tab[data-active='true'] {
+    background: rgb(245 245 245);
+    border-color: rgb(245 245 245);
+    color: rgb(23 23 23);
+  }
+  .pk-target {
+    cursor: grab;
+  }
+</style>
+
+<script>
+  import {
+    armHitsCircle, clamp, det2, diffIkStep, fk, ik, jacobian, joints, norm, wrapPi, type Vec2,
+  } from './kinematics';
+
+  type Mode = 'fk' | 'ik' | 'diff';
+  interface ArmElements {
+    link1: SVGLineElement;
+    link2: SVGLineElement;
+    elbow: SVGCircleElement;
+    ee?: SVGCircleElement;
+  }
+
+  const L = 1;
+  const DT = 1 / 120; // fixed control period, in seconds
+  const MAX_FRAME_S = 0.05; // longest frame the simulation will catch up on
+  const SETTLED_EPS = 1e-7; // joint movement per step below which the simulation idles
+  const SINGULAR_DET = 0.08;
+  const ARC_RADIUS_L = 0.34; // angle-arc radius, in units of l
+  const OBSTACLE = { center: [0.55, 1.25] as Vec2, radius: 0.28 };
+  const NO_VELOCITY: Vec2 = [0, 0];
+
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const deg = (r: number) => (r * 180) / Math.PI;
+
+  /** toFixed without a negative zero ("-0", "-0.000") from float noise. */
+  function fx(x: number, digits: number): string {
+    const s = x.toFixed(digits);
+    return Number(s) === 0 ? s.replace('-', '') : s;
+  }
+
+  const fmtAngles = (q: Vec2) => `(${fx(deg(q[0]), 0)}°, ${fx(deg(q[1]), 0)}°)`;
+
+  function setText(el: Element, text: string) {
+    if (el.textContent !== text) el.textContent = text;
+  }
+
+  /** SVG arc from angle a0 to a1 (radians, math convention) around c. */
+  function arcPath(c: Vec2, r: number, a0: number, a1: number): string {
+    const point = (a: number) => `${(c[0] + r * Math.cos(a)).toFixed(2)} ${(c[1] - r * Math.sin(a)).toFixed(2)}`;
+    const sweep = a1 > a0 ? 0 : 1; // y is flipped, so counter-clockwise in math is sweep 0
+    const large = Math.abs(a1 - a0) > Math.PI ? 1 : 0;
+    return `M ${point(a0)} A ${r} ${r} 0 ${large} ${sweep} ${point(a1)}`;
+  }
+
+  function init(root: HTMLElement) {
+    if (root.dataset.pkReady) return;
+    root.dataset.pkReady = '1';
+
+    const scale = Number(root.dataset.scale);
+    const cx = Number(root.dataset.cx);
+    const cy = Number(root.dataset.cy);
+    const toSvg = (v: Vec2): Vec2 => [cx + v[0] * scale, cy - v[1] * scale];
+    const fromSvg = (p: Vec2): Vec2 => [(p[0] - cx) / scale, (cy - p[1]) / scale];
+
+    const $ = <T extends Element>(sel: string) => root.querySelector<T>(sel)!;
+    const svg = $<SVGSVGElement>('.pk-svg');
+    const th1Input = $<HTMLInputElement>('.pk-th1-input');
+    const th2Input = $<HTMLInputElement>('.pk-th2-input');
+    const kpInput = $<HTMLInputElement>('.pk-kp-input');
+    const lamInput = $<HTMLInputElement>('.pk-lam-input');
+    const tableInput = $<HTMLInputElement>('.pk-table-input');
+    const obsInput = $<HTMLInputElement>('.pk-obs-input');
+    const playButton = $<HTMLButtonElement>('.pk-play');
+    const targetEl = $<SVGGElement>('.pk-target');
+    const targetParts = [...root.querySelectorAll('.pk-target-part')];
+    const oorEl = $<SVGTextElement>('.pk-oor');
+    const tabs = [...root.querySelectorAll<HTMLElement>('.pk-tab')];
+
+    const main: ArmElements = {
+      link1: $('.pk-link1'), link2: $('.pk-link2'), elbow: $('.pk-elbow'), ee: $('.pk-ee'),
+    };
+    const ghost: ArmElements = {
+      link1: $('.pk-link1b'), link2: $('.pk-link2b'), elbow: $('.pk-elbowb'),
+    };
+
+    /** Draws an arm at q; the base is fixed, so only the moving ends are updated. Returns the elbow in SVG units. */
+    function placeArm(q: Vec2, el: ArmElements): Vec2 {
+      const { elbow, ee } = joints(q, L);
+      const [ex, ey] = toSvg(elbow);
+      const [tx, ty] = toSvg(ee);
+      el.link1.setAttribute('x2', String(ex));
+      el.link1.setAttribute('y2', String(ey));
+      el.link2.setAttribute('x1', String(ex));
+      el.link2.setAttribute('y1', String(ey));
+      el.link2.setAttribute('x2', String(tx));
+      el.link2.setAttribute('y2', String(ty));
+      el.elbow.setAttribute('cx', String(ex));
+      el.elbow.setAttribute('cy', String(ey));
+      if (el.ee) {
+        el.ee.setAttribute('cx', String(tx));
+        el.ee.setAttribute('cy', String(ty));
+      }
+      return [ex, ey];
+    }
+
+    // ---------------------------------------------------------------- state
+    let mode: Mode = 'fk';
+    let target: Vec2 = [1, 1]; // p*, math frame, units of l
+
+    const readSliders = (): Vec2 => [rad(Number(th1Input.value)), rad(Number(th2Input.value))];
+
+    function placeTarget() {
+      const [x, y] = toSvg(target);
+      targetEl.setAttribute('transform', `translate(${x} ${y})`);
+    }
+
+    let targetWarn = false;
+    function setTargetWarn(warn: boolean) {
+      if (warn === targetWarn) return;
+      targetWarn = warn;
+      for (const part of targetParts) {
+        part.classList.toggle('dg-line-amber', !warn);
+        part.classList.toggle('dg-line-warn', warn);
+      }
+    }
+
+    // ---------------------------------------------------------------- FK tab
+    function renderFK(q: Vec2) {
+      const [ex, ey] = placeArm(q, main);
+      const base: Vec2 = [cx, cy];
+      const elbowPx: Vec2 = [ex, ey];
+      const r = ARC_RADIUS_L * scale;
+
+      // θ1 is measured from +x at the base, θ2 from the extension of link 1 at the elbow
+      const extension = $('.pk-ext');
+      extension.setAttribute('x1', String(ex));
+      extension.setAttribute('y1', String(ey));
+      extension.setAttribute('x2', String(ex + (ex - cx) * 0.5));
+      extension.setAttribute('y2', String(ey + (ey - cy) * 0.5));
+      $('.pk-arc1').setAttribute('d', Math.abs(q[0]) > 0.02 ? arcPath(base, r, 0, q[0]) : '');
+      $('.pk-arc2').setAttribute('d', Math.abs(q[1]) > 0.02 ? arcPath(elbowPx, r, q[0], q[0] + q[1]) : '');
+
+      const placeLabel = (el: Element, c: Vec2, angle: number) => {
+        el.setAttribute('x', String(c[0] + (r + 14) * Math.cos(angle)));
+        el.setAttribute('y', String(c[1] - (r + 14) * Math.sin(angle) + 5));
+      };
+      placeLabel($('.pk-th1'), base, q[0] / 2);
+      placeLabel($('.pk-th2'), elbowPx, q[0] + q[1] / 2);
+
+      const p = fk(q, L);
+      const detJ = det2(jacobian(q, L)) / (L * L);
+      setText($('.pk-th1-val'), `${fx(deg(q[0]), 0)}°`);
+      setText($('.pk-th2-val'), `${fx(deg(q[1]), 0)}°`);
+      setText($('.pk-px'), fx(p[0], 3));
+      setText($('.pk-py'), fx(p[1], 3));
+      setText($('.pk-pn'), fx(Math.hypot(p[0], p[1]), 3));
+      setText($('.pk-det'), fx(detJ, 3));
+      setText($('.pk-fk-note'), Math.abs(detJ) < SINGULAR_DET ? 'near a singularity: θ₂ ≈ 0 or ±π, det J = l² sin θ₂ → 0' : '');
+    }
+
+    const onSlider = () => renderFK(readSliders());
+    th1Input.addEventListener('input', onSlider);
+    th2Input.addEventListener('input', onSlider);
+
+    // ---------------------------------------------------------------- IK tab
+    function renderIK() {
+      const [tx, ty] = target;
+      const dist = Math.hypot(tx, ty);
+      placeTarget();
+      setText($('.pk-tx'), fx(tx, 3));
+      setText($('.pk-ty'), fx(ty, 3));
+      setText($('.pk-tn'), fx(dist, 3));
+      setText($('.pk-cos'), `cos θ₂ = ${fx((dist * dist - 2 * L * L) / (2 * L * L), 3)}`);
+
+      const solutions = ik(target, L);
+      const reachable = solutions.length > 0;
+      oorEl.style.display = reachable ? 'none' : '';
+      setTargetWarn(!reachable);
+
+      if (!reachable) {
+        setText($('.pk-sol-up'), '—');
+        setText($('.pk-sol-down'), '—');
+        return;
+      }
+
+      const [up, down] = solutions;
+      placeArm(up.q, main);
+      placeArm(down.q, ghost);
+      setText($('.pk-sol-up'), fmtAngles(up.q));
+      setText($('.pk-sol-down'), fmtAngles(down.q));
+    }
+
+    // ---------------------------------------------------------------- Diff-IK tab
+    let simQ: Vec2 = readSliders();
+    let simEe: Vec2 = fk(simQ, L);
+    let kp = Number(kpInput.value);
+    let lambda = Number(lamInput.value);
+    let lastQdot = 0;
+    let lastError = 0;
+    let running = true;
+    let visible = true;
+    let rafId = 0;
+    let lastTime = 0;
+    let accumulator = 0;
+
+    function applyConstraints(next: Vec2, prev: Vec2): Vec2 {
+      let q: Vec2 = next;
+      if (tableInput.checked) {
+        q = [clamp(wrapPi(q[0]), 0, Math.PI), q[1]];
+        // block the forearm too, unless the end-effector is already below and moving up
+        const y = fk(q, L)[1];
+        if (y < 0 && y < simEe[1]) return prev;
+      }
+      if (obsInput.checked && armHitsCircle(q, L, OBSTACLE.center, OBSTACLE.radius)) return prev;
+      return q;
+    }
+
+    /** One control cycle; returns how far the joints moved. */
+    function stepSim(): number {
+      const { q, qdot } = diffIkStep(simQ, target, NO_VELOCITY, kp, DT, L, lambda);
+      const next = applyConstraints(q, simQ);
+      const moved = Math.hypot(next[0] - simQ[0], next[1] - simQ[1]);
+      simQ = next;
+      simEe = fk(simQ, L);
+      lastQdot = norm(qdot);
+      lastError = Math.hypot(target[0] - simEe[0], target[1] - simEe[1]);
+      return moved;
+    }
+
+    function renderGains() {
+      setText($('.pk-kp-val'), kp.toFixed(1));
+      setText($('.pk-lam-val'), lambda.toFixed(2));
+    }
+
+    function renderDiff() {
+      placeArm(simQ, main);
+      const detJ = Math.abs(det2(jacobian(simQ, L))) / (L * L);
+      setText($('.pk-err'), fx(lastError, 3));
+      setText($('.pk-qdot'), fx(lastQdot, 2));
+      setText($('.pk-det-abs'), fx(detJ, 3));
+      setText($('.pk-diff-note'), detJ < SINGULAR_DET ? 'near a singularity: det J = l² sin θ₂ → 0, J⁺ is damped by λ' : '');
+    }
+
+    function syncScene() {
+      const [ox, oy] = toSvg(OBSTACLE.center);
+      const obstacle = $<SVGGElement>('.pk-obstacle');
+      obstacle.setAttribute('transform', `translate(${ox} ${oy})`);
+      $('.pk-obs-circle').setAttribute('r', String(OBSTACLE.radius * scale));
+      obstacle.style.display = obsInput.checked ? '' : 'none';
+      $<SVGGElement>('.pk-table').style.display = tableInput.checked ? '' : 'none';
+    }
+
+    /** Runs the simulation in real time and stops once the arm stops moving. */
+    function frame(now: number) {
+      rafId = 0;
+      if (mode !== 'diff' || !running || !visible) return;
+
+      accumulator += Math.min(Math.max((now - lastTime) / 1000, 0), MAX_FRAME_S);
+      lastTime = now;
+      let moved = Infinity;
+      while (accumulator >= DT) {
+        moved = stepSim();
+        accumulator -= DT;
+      }
+      renderDiff();
+      if (moved > SETTLED_EPS) rafId = requestAnimationFrame(frame);
+    }
+
+    /** Restarts the loop after anything that can change the arm's motion. */
+    function wake() {
+      if (rafId || mode !== 'diff' || !running || !visible) return;
+      lastTime = performance.now();
+      accumulator = 0;
+      rafId = requestAnimationFrame(frame);
+    }
+
+    function resetSim() {
+      simQ = readSliders();
+      simEe = fk(simQ, L);
+      lastQdot = 0;
+      lastError = Math.hypot(target[0] - simEe[0], target[1] - simEe[1]);
+      renderDiff();
+      wake();
+    }
+
+    const onGains = () => {
+      kp = Number(kpInput.value);
+      lambda = Number(lamInput.value);
+      renderGains();
+      wake();
+    };
+    kpInput.addEventListener('input', onGains);
+    lamInput.addEventListener('input', onGains);
+    for (const input of [tableInput, obsInput]) {
+      input.addEventListener('change', () => {
+        syncScene();
+        wake();
+      });
+    }
+    playButton.addEventListener('click', () => {
+      running = !running;
+      playButton.textContent = running ? 'pause' : 'play';
+      wake();
+    });
+    $('.pk-reset').addEventListener('click', resetSim);
+
+    new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      wake();
+    }).observe(root);
+
+    // ---------------------------------------------------------------- target dragging
+    function setTarget(p: Vec2) {
+      target = p;
+      if (mode === 'ik') {
+        renderIK();
+      } else {
+        placeTarget();
+        wake();
+      }
+    }
+
+    function pointerToTarget(clientX: number, clientY: number) {
+      const ctm = svg.getScreenCTM();
+      if (!ctm) return;
+      const p = new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse());
+      setTarget(fromSvg([p.x, p.y]));
+    }
+
+    // pointermove can fire far faster than the display refreshes, so apply only the latest per frame
+    let dragging = false;
+    let pending: { x: number; y: number } | null = null;
+    let pendingRaf = 0;
+
+    function flushPointer() {
+      cancelAnimationFrame(pendingRaf);
+      pendingRaf = 0;
+      if (pending) pointerToTarget(pending.x, pending.y);
+      pending = null;
+    }
+
+    svg.addEventListener('pointerdown', (evt) => {
+      if (mode === 'fk') return;
+      evt.preventDefault(); // no text selection while dragging
+      dragging = true;
+      svg.setPointerCapture(evt.pointerId);
+      pointerToTarget(evt.clientX, evt.clientY);
+    });
+    svg.addEventListener('pointermove', (evt) => {
+      if (!dragging || mode === 'fk') return;
+      pending = { x: evt.clientX, y: evt.clientY };
+      if (!pendingRaf) pendingRaf = requestAnimationFrame(flushPointer);
+    });
+    const endDrag = () => {
+      flushPointer();
+      dragging = false;
+    };
+    svg.addEventListener('pointerup', endDrag);
+    svg.addEventListener('pointercancel', endDrag);
+
+    // ---------------------------------------------------------------- tabs
+    function setMode(next: Mode) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+      mode = next;
+      dragging = false;
+      root.dataset.mode = mode;
+      for (const tab of tabs) tab.dataset.active = String(tab.dataset.tab === mode);
+      svg.style.cursor = mode === 'fk' ? '' : 'crosshair';
+
+      if (mode === 'fk') {
+        renderFK(readSliders());
+      } else if (mode === 'ik') {
+        renderIK();
+      } else {
+        setTargetWarn(false);
+        placeTarget();
+        syncScene();
+        renderGains();
+        lastError = Math.hypot(target[0] - simEe[0], target[1] - simEe[1]);
+        renderDiff();
+        wake();
+      }
+    }
+
+    for (const tab of tabs) tab.addEventListener('click', () => setMode(tab.dataset.tab as Mode));
+    setMode('fk');
+  }
+
+  const initAll = () => document.querySelectorAll<HTMLElement>('[data-pk-demo]').forEach(init);
+  initAll();
+  document.addEventListener('astro:after-swap', initAll);
+</script>

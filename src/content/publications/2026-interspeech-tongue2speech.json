@@ -3,6 +3,7 @@
   "authors": "Yash Sonkar∗, Yasaswi Kilaru∗, Sudheera Yelimeli, Neil Shah, Vineet Gandhi",
   "venue": "Interspeech",
   "year": 2026,
+  "paperUrl": "https://www.isca-archive.org/interspeech_2026/sonkar26_interspeech.html",
   "projectUrl": "https://tongue2speech.github.io/",
   "highlightNote": "Oral Presentation",
   "featured": true,
@@ -10,5 +11,6 @@
     "Silent Speech",
     "Ultrasound-to-Speech",
     "3D-CNN"
-  ]
+  ],
+  "bibtex": "@inproceedings{sonkar26_interspeech,\n  title     = {{Tongue2Speech: Real-Time Speech Synthesis from Tongue Ultrasound Videos via Spatiotemporal Transformers}},\n  author    = {Yash Sonkar and Yasaswi Kilaru and Sudheera Yelimeli and Neil Shah and Vineet Gandhi},\n  year      = {2026},\n  booktitle = {{Interspeech 2026}},\n  pages     = {6856--6860},\n  doi       = {10.21437/Interspeech.2026-3023},\n  issn      = {2958-1796}\n}"
 }

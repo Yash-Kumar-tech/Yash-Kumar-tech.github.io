@@ -1,0 +1,71 @@
+---
+/** Figure 3.2 — nested boxes: SAC ⊂ RLPD ⊂ SERL ⊂ HIL-SERL. */
+import DiagramDefs from './DiagramDefs.astro';
+import Cylinder from './Cylinder.astro';
+import Rich from './Rich.astro';
+const uid = 'stack';
+const badge = (x: number, y: number, w: number, t: string) => ({ x, y, w, t });
+const serlBadges = [badge(46, 92, 168, 'Reset-free training'), badge(46, 126, 168, 'Parallel rollout-training')];
+const rlpdBadges = [badge(254, 116, 120, 'Layer Norm'), badge(254, 148, 140, 'Double Q-Learning')];
+---
+<svg class="dg" viewBox="0 0 900 572" role="img" aria-label="Nested boxes showing that HIL-SERL builds on SERL, which builds on RLPD, which builds on Soft Actor-Critic" xmlns="http://www.w3.org/2000/svg">
+  <title>SAC, RLPD, SERL and HIL-SERL as nested algorithms</title>
+  <DiagramDefs uid={uid} />
+
+  <!-- HIL-SERL -->
+  <rect class="dg-box" x="8" y="8" width="884" height="556" rx="14" style="stroke-dasharray:none"></rect>
+  <text class="dg-t dg-t-title" x="26" y="34">HIL-SERL</text>
+
+  <!-- SERL -->
+  <rect class="dg-box" x="26" y="52" width="848" height="392" rx="12"></rect>
+  <text class="dg-t dg-t-title" x="44" y="76">SERL</text>
+  {serlBadges.map((b) => (
+    <g>
+      <rect class="dg-badge" x={b.x} y={b.y} width={b.w} height="26" rx="13"></rect>
+      <text class="dg-t dg-t-sm" x={b.x + b.w / 2} y={b.y + 17} text-anchor="middle">{b.t}</text>
+    </g>
+  ))}
+  <text class="dg-t dg-t-sm dg-t-muted" x="46" y="206">Expert</text>
+  <text class="dg-t dg-t-sm dg-t-muted" x="46" y="222">demonstrations</text>
+  <polyline class="dg-line" points="150,222 495,222 495,210" marker-end={`url(#${uid}-arrow-ink)`}></polyline>
+
+  <!-- RLPD -->
+  <rect class="dg-box-accent" x="236" y="86" width="620" height="262" rx="12" style="fill:none"></rect>
+  <text class="dg-t dg-t-title" style="fill:var(--dg-accent)" x="254" y="108">RLPD</text>
+  {rlpdBadges.map((b) => (
+    <g>
+      <rect class="dg-badge" x={b.x} y={b.y - 2} width={b.w} height="26" rx="13"></rect>
+      <text class="dg-t dg-t-sm" x={b.x + b.w / 2} y={b.y + 15} text-anchor="middle">{b.t}</text>
+    </g>
+  ))}
+
+  <!-- brace + sampling label -->
+  <path class="dg-line-muted" d="M 470 130 Q 470 120 480 120 L 610 120 Q 625 120 625 114 Q 625 120 640 120 L 770 120 Q 780 120 780 130"></path>
+  <text class="dg-t dg-t-sm dg-t-muted" x="625" y="106" text-anchor="middle">50%–50% sampling</text>
+
+  <Cylinder x={470} y={134} w={130} h={74} tone="muted" label={'LeRobot\nDataset'} />
+  <Cylinder x={650} y={134} w={130} h={74} label={'Online\ndata'} />
+
+  <!-- SAC -->
+  <rect class="dg-box" x="254" y="248" width="300" height="82" rx="10" style="fill:var(--dg-bg)"></rect>
+  <text class="dg-t dg-t-title" x="270" y="270">Soft Actor-Critic</text>
+  <text class="dg-t dg-math" style="font-size:17px" x="270" y="298"><Rich text="r_t + γ [ Q_{i-1}(s_{t+1}, a_{t+1})" /> <tspan class="dg-t-amber" font-weight="600"><Rich text="− α log π_φ(a_{t+1} | s_{t+1})" /></tspan> ]</text>
+  <text class="dg-t dg-t-sm dg-t-amber" x="270" y="320">entropy term</text>
+
+  <!-- reward classifier -->
+  <line class="dg-line" x1="575" y1="208" x2="575" y2="388" marker-end={`url(#${uid}-arrow-ink)`}></line>
+  <text class="dg-t dg-t-sm dg-bold" x="563" y="384" text-anchor="end">Reward classifier</text>
+  <text class="dg-t dg-math" style="font-size:17px" x="563" y="406" text-anchor="end"><Rich text="r(s_t) = log c(e⁺ | s_t)" /></text>
+
+  <!-- HIL-SERL extras -->
+  <rect class="dg-badge" x="26" y="486" width="190" height="28" rx="14"></rect>
+  <text class="dg-t dg-t-sm" x="121" y="505" text-anchor="middle">Actor/Learner servers</text>
+  <Cylinder x={620} y={462} w={170} h={80} tone="amber" label={'Human\nintervention'} />
+
+  <path class="dg-line-amber" d="M 690 462 C 690 380, 640 290, 604 196" marker-end={`url(#${uid}-arrow-amber)`}></path>
+  <circle cx="660" cy="340" r="9" class="dg-node-amber"></circle>
+  <text class="dg-t dg-t-amber dg-bold" x="660" y="345" text-anchor="middle">+</text>
+  <path class="dg-line-amber" d="M 750 462 C 750 390, 730 300, 722 204" marker-end={`url(#${uid}-arrow-amber)`}></path>
+  <circle cx="741" cy="360" r="9" class="dg-node-amber"></circle>
+  <text class="dg-t dg-t-amber dg-bold" x="741" y="365" text-anchor="middle">+</text>
+</svg>

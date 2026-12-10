@@ -52,147 +52,41 @@ export function rehypeReadingEnhancements() {
           delete node.name;
           delete node.attributes;
           delete node.data;
-          node.properties = {
-            className: ['citation-wrapper', 'relative', 'inline-block', 'group'],
-          };
+          const el = (tagName, className, children, extra = {}) => ({
+            type: 'element',
+            tagName,
+            properties: { className: [className], ...extra },
+            children,
+          });
+          const text = (value) => ({ type: 'text', value });
+          const meta = [citation.authors, citation.year].filter(Boolean).join(' · ');
+
+          node.properties = { className: ['citation-wrapper'] };
           node.children = [
-            {
-              type: 'element',
-              tagName: 'a',
-              properties: {
-                href: `#ref-${citeIndex}`,
-                className: [
-                  'citation-badge',
-                  'font-mono',
-                  'text-xs',
-                  'text-neutral-500',
-                  'hover:text-neutral-900',
-                  'dark:hover:text-neutral-100',
-                  'underline',
-                  'decoration-dotted',
-                  'decoration-neutral-400',
-                  'underline-offset-2',
-                  'px-1',
-                  'py-0.5',
-                  'rounded',
-                  'hover:bg-neutral-100',
-                  'dark:hover:bg-neutral-800',
-                  'transition-colors',
-                ],
-                title: `Citation [${citeIndex}]: ${citation.title}`,
-                'data-ref': String(citeIndex),
-              },
-              children: [{ type: 'text', value: `[${citeIndex}]` }],
-            },
-            // Hover card popover
-            {
-              type: 'element',
-              tagName: 'span',
-              properties: {
-                className: [
-                  'citation-popup',
-                  'pointer-events-none',
-                  'opacity-0',
-                  'group-hover:opacity-100',
-                  'group-hover:pointer-events-auto',
-                  'transition-all',
-                  'duration-150',
-                  'absolute',
-                  'bottom-full',
-                  'left-1/2',
-                  '-translate-x-1/2',
-                  'mb-2',
-                  'z-50',
-                  'w-72',
-                  'sm:w-80',
-                  'p-3',
-                  'rounded-lg',
-                  'border',
-                  'border-neutral-200',
-                  'dark:border-neutral-700',
-                  'bg-white',
-                  'dark:bg-neutral-900',
-                  'shadow-xl',
-                  'text-xs',
-                  'leading-relaxed',
-                  'text-neutral-700',
-                  'dark:text-neutral-300',
-                ],
-                role: 'tooltip',
-              },
-              children: [
-                {
-                  type: 'element',
-                  tagName: 'span',
-                  properties: {
-                    className: [
-                      'font-semibold',
-                      'text-neutral-900',
-                      'dark:text-neutral-100',
-                      'block',
-                      'mb-1',
-                      'line-clamp-2',
-                    ],
-                  },
-                  children: [{ type: 'text', value: `[${citeIndex}] ${citation.title}` }],
-                },
-                {
-                  type: 'element',
-                  tagName: 'span',
-                  properties: {
-                    className: [
-                      'text-neutral-500',
-                      'dark:text-neutral-400',
-                      'block',
-                      'text-[11px]',
-                      'font-mono',
-                      'mb-2',
-                    ],
-                  },
-                  children: [
-                    {
-                      type: 'text',
-                      value: `${citation.authors}${citation.year ? ` (${citation.year})` : ''}`,
-                    },
-                  ],
-                },
-                citation.url
-                  ? {
-                      type: 'element',
-                      tagName: 'a',
-                      properties: {
+            el('a', 'citation-badge', [text(`[${citeIndex}]`)], {
+              href: `#ref-${citeIndex}`,
+              'data-ref': String(citeIndex),
+              'aria-describedby': `cite-card-${citeIndex}-${node.position?.start?.offset ?? 0}`,
+            }),
+            el(
+              'span',
+              'citation-popup',
+              [
+                el('span', 'citation-title', [text(citation.title)]),
+                el('span', 'citation-authors', [text(meta)]),
+                el('span', 'citation-foot', [
+                  el('span', 'citation-venue', [text(citation.venue || 'Reference')]),
+                  citation.url
+                    ? el('a', 'citation-link', [text('Open paper ↗')], {
                         href: citation.url,
                         target: '_blank',
                         rel: 'noopener noreferrer',
-                        className: [
-                          'inline-flex',
-                          'items-center',
-                          'gap-1',
-                          'text-[11px]',
-                          'font-mono',
-                          'text-neutral-900',
-                          'dark:text-neutral-100',
-                          'hover:underline',
-                        ],
-                      },
-                      children: [
-                        { type: 'text', value: 'Open paper ' },
-                        {
-                          type: 'element',
-                          tagName: 'span',
-                          properties: { className: ['text-neutral-400'] },
-                          children: [{ type: 'text', value: '↗' }],
-                        },
-                      ],
-                    }
-                  : {
-                      type: 'element',
-                      tagName: 'span',
-                      properties: { className: ['text-[11px]', 'font-mono', 'text-neutral-400'] },
-                      children: [{ type: 'text', value: citation.venue || 'Reference' }],
-                    },
+                      })
+                    : el('span', 'citation-venue', [text('no link')]),
+                ]),
               ],
-            },
+              { role: 'tooltip', id: `cite-card-${citeIndex}-${node.position?.start?.offset ?? 0}` }
+            ),
           ];
         }
       }

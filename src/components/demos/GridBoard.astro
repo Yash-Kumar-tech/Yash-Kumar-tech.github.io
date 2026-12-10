@@ -1,0 +1,75 @@
+---
+/**
+ * Static board for the grid-MDP demos: heatmap cells, walls, lava, coin, start and goal, plus an
+ * optional per-cell value label. Demos put their own overlays (paths, arrows) in the slot.
+ * Scripts find cells through `.gv-heat[data-s]` and labels through `.gv-val[data-s]`.
+ */
+import DiagramDefs from '../diagrams/DiagramDefs.astro';
+import { CELL, cellCenter } from './gridView';
+
+interface Props {
+  uid: string;
+  walls: boolean[];
+  w: number;
+  h: number;
+  start: number;
+  goal: number;
+  lava?: number;
+  coin?: number;
+  label: string;
+}
+const { uid, walls, w, h, start, goal, lava, coin, label } = Astro.props;
+const cells = walls.map((wall, s) => ({ s, wall, x: (s % w) * CELL, y: Math.floor(s / w) * CELL }));
+const at = (s: number) => cellCenter(s, CELL, w);
+---
+
+<svg class="dg gv-svg w-full h-auto" viewBox={`0 0 ${w * CELL} ${h * CELL}`} role="img" aria-label={label} xmlns="http://www.w3.org/2000/svg">
+  <title>{label}</title>
+  <DiagramDefs uid={uid} />
+
+  {cells.filter((c) => !c.wall).map((c) => (
+    <rect class="gv-heat" data-s={c.s} x={c.x} y={c.y} width={CELL} height={CELL} fill="var(--dg-accent)" fill-opacity="0"></rect>
+  ))}
+  {cells.filter((c) => c.wall).map((c) => (
+    <rect class="dg-fill-muted" x={c.x + 1} y={c.y + 1} width={CELL - 2} height={CELL - 2} rx="3" opacity="0.5"></rect>
+  ))}
+  {Array.from({ length: w + 1 }, (_, i) => <line class="dg-line-muted dg-thin" x1={i * CELL} y1="0" x2={i * CELL} y2={h * CELL} opacity="0.35"></line>)}
+  {Array.from({ length: h + 1 }, (_, i) => <line class="dg-line-muted dg-thin" x1="0" y1={i * CELL} x2={w * CELL} y2={i * CELL} opacity="0.35"></line>)}
+
+  {lava !== undefined && (
+    <g>
+      <rect class="dg-obstacle" x={(lava % w) * CELL + 2} y={Math.floor(lava / w) * CELL + 2} width={CELL - 4} height={CELL - 4} rx="3"></rect>
+      <rect fill={`url(#${uid}-hatch-warn)`} x={(lava % w) * CELL + 2} y={Math.floor(lava / w) * CELL + 2} width={CELL - 4} height={CELL - 4} rx="3"></rect>
+    </g>
+  )}
+  {coin !== undefined && (
+    <g transform={`translate(${at(coin)[0]} ${at(coin)[1]})`}>
+      <circle class="dg-line-amber" r="12" style="fill:var(--dg-amber-soft)"></circle>
+      <text class="dg-t dg-t-amber dg-bold" y="5" text-anchor="middle">+</text>
+    </g>
+  )}
+  <g transform={`translate(${at(goal)[0]} ${at(goal)[1]})`}>
+    <circle class="dg-box-accent" r="17"></circle>
+    <text class="dg-t dg-t-accent dg-bold dg-mono" y="5" text-anchor="middle">G</text>
+  </g>
+  <g transform={`translate(${at(start)[0]} ${at(start)[1]})`}>
+    <circle class="dg-box" r="15" style="fill:var(--dg-bg)"></circle>
+    <text class="dg-t dg-bold dg-mono" y="5" text-anchor="middle">S</text>
+  </g>
+
+  {cells.filter((c) => !c.wall && c.s !== goal).map((c) => (
+    <text class="dg-t dg-t-sm dg-mono gv-val" data-s={c.s} x={c.x + CELL / 2} y={c.y + CELL - 6} text-anchor="middle"></text>
+  ))}
+
+  <slot />
+</svg>
+
+<style>
+  .gv-val {
+    display: none;
+    pointer-events: none;
+  }
+  .gv-svg[data-values='on'] .gv-val {
+    display: block;
+  }
+</style>

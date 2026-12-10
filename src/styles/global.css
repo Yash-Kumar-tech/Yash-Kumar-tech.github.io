@@ -252,13 +252,92 @@ pre.astro-code[data-language]::before {
   text-decoration-color: #f5f5f5;
 }
 
-/* Tooltip Popup on Hover */
+/* Hover card */
 .citation-popup {
-  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  z-index: 50;
+  display: block;
+  width: min(21rem, 86vw);
+  margin-bottom: 0.4rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid #e5e5e5;
+  border-radius: 0.6rem;
+  background: #fff;
+  color: #404040;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  text-align: left;
+  white-space: normal;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate(calc(-50% + var(--cite-shift, 0px)), 4px);
+  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.12), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
 }
 .dark .citation-popup {
-  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5);
+  border-color: #404040;
+  background: #171717;
+  color: #d4d4d4;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.6), 0 8px 10px -6px rgba(0, 0, 0, 0.5);
 }
+/* invisible bridge so the pointer can travel from the badge into the card */
+.citation-popup::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 0.5rem;
+}
+.citation-wrapper[data-side='below'] .citation-popup {
+  bottom: auto;
+  top: 100%;
+  margin: 0.4rem 0 0;
+}
+.citation-wrapper[data-side='below'] .citation-popup::before {
+  top: auto;
+  bottom: 100%;
+}
+.citation-wrapper:hover .citation-popup,
+.citation-wrapper:focus-within .citation-popup {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate(calc(-50% + var(--cite-shift, 0px)), 0);
+}
+.citation-title {
+  display: block;
+  margin-bottom: 0.25rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #171717;
+}
+.dark .citation-title { color: #f5f5f5; }
+.citation-authors {
+  display: block;
+  margin-bottom: 0.55rem;
+  color: #737373;
+}
+.dark .citation-authors { color: #a3a3a3; }
+.citation-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.75rem;
+}
+.citation-venue { color: #8a8a8a; }
+.citation-link {
+  flex: none;
+  color: #2563eb;
+  text-decoration: none;
+}
+.dark .citation-link { color: #60a5fa; }
+.citation-link:hover { text-decoration: underline; }
 
 /* References Item Highlight on Click Jump */
 .citation-item:target {
@@ -374,15 +453,15 @@ p code, li code {
 }
 
 /* text */
-.dg-t { fill: var(--dg-ink); font-size: 14px; }
-.dg-t-sm { font-size: 12px; }
-.dg-t-title { font-size: 15px; font-weight: 500; }
+.dg-t { fill: var(--dg-ink); font-size: 15px; }
+.dg-t-sm { font-size: 13px; font-weight: 500; }
+.dg-t-title { font-size: 16px; font-weight: 600; }
 .dg-t-muted { fill: var(--dg-muted); }
 .dg-t-accent { fill: var(--dg-accent); }
 .dg-t-warn { fill: var(--dg-warn); }
 .dg-bold { font-weight: 600; }
 .dg-mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
-.dg-math { font-family: 'STIX Two Text', 'Times New Roman', Georgia, serif; font-style: italic; font-size: 16px; }
+.dg-math { font-family: 'STIX Two Text', 'Times New Roman', Georgia, serif; font-style: italic; font-size: 18px; }
 
 /* strokes & fills */
 .dg-fill-ink { fill: var(--dg-ink); }

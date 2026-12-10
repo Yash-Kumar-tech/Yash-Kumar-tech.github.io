@@ -1,0 +1,200 @@
+---
+/**
+ * Reward design and discount-factor explorer (03-robot-rl.mdx, section 3.3).
+ * Exact value iteration (./gridMdp.ts) on a small grid; ./gridView.ts holds the drawing maths.
+ */
+import DemoHint from './DemoHint.astro';
+import GridBoard from './GridBoard.astro';
+import { COIN, COIN_BONUS, LAVA, LAVA_PENALTY, STEP_COST, rewardShapingMdp } from './gridMdp';
+
+const mdp = rewardShapingMdp('sparse');
+
+const card = 'rounded border border-neutral-200/80 dark:border-neutral-800/80 bg-white/60 dark:bg-neutral-950/60 p-3';
+const tab = 'rs-tab px-2 py-0.5 rounded border cursor-pointer transition-colors';
+const row = 'flex justify-between gap-3';
+---
+
+<div
+  class="rs-demo not-prose my-8 lg:-mx-16 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-900/50 overflow-hidden"
+  data-rs-demo
+>
+  <div class="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-neutral-200 dark:border-neutral-800 bg-neutral-100/70 dark:bg-neutral-900 text-[13px] font-mono">
+    <span class="px-1.5 py-0.5 rounded bg-neutral-200 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 font-semibold">Reward design</span>
+    <span class="text-neutral-500 dark:text-neutral-400">V(s) = max<sub>a</sub> [ r(s, a, s′) + γ V(s′) ]</span>
+  </div>
+
+  <DemoHint>
+    <p><b>What it shows.</b> The same task, reach <b>G</b> from <b>S</b>, under three different reward functions. The board is solved exactly by value iteration every time you change something. Blue shade is the value V(s) (stronger blue is higher) and the heavy line is the greedy policy from <b>S</b>. The wall has a gap filled with lava in the middle and a longer open gap at the top.</p>
+    <p><b>Controls.</b> The tabs pick the reward function. <b>γ</b> is the discount factor; the effective horizon 1/(1 − γ) is shown beside it. <b>show V(s)</b> prints the value in each cell.</p>
+    <p><b>How to read it.</b> <b>Sparse</b> pays +1 at G and nothing else. The lava is not in the reward, so the agent walks straight through it, and V(S) is just γ⁷ (seven discounts), so at low γ the heatmap fades quickly away from G. The route is optimal at every γ, but there is almost no signal to learn from far from the goal. <b>Dense</b> adds a step cost (−{STEP_COST}) and a lava penalty (−{LAVA_PENALTY}). At low γ the agent avoids the lava and takes the long way round; at higher γ it accepts the one-off penalty for the shorter route. <b>Hacked</b> adds a coin worth +{COIN_BONUS} every time it is entered, which beats the step cost, so the agent parks on the coin forever and never reaches G. The larger γ is, the more that loop is worth, so a more far-sighted agent games the reward harder.</p>
+  </DemoHint>
+
+  <div class="p-3 sm:p-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_240px] items-start">
+    <GridBoard
+      uid="rs"
+      walls={mdp.walls}
+      w={mdp.w}
+      h={mdp.h}
+      start={mdp.start}
+      goal={mdp.goal}
+      lava={LAVA}
+      coin={COIN}
+      label="A grid world with a wall, a lava gap, a coin, a start cell and a goal cell; shading shows the value function and a line shows the greedy path."
+    >
+      <polyline class="dg-line rs-path" points="" style="stroke-width:3.5;pointer-events:none"></polyline>
+      <circle class="rs-end" r="6" cx="0" cy="0" style="fill:var(--dg-ink);display:none;pointer-events:none"></circle>
+    </GridBoard>
+
+    <div class="space-y-3 text-[13px] font-mono">
+      <div class={`space-y-3 ${card}`}>
+        <div class="flex flex-wrap gap-1.5" role="group" aria-label="Reward function">
+          <button type="button" class={tab} data-kind="sparse" data-active="true" title="+1 only on reaching the goal; the lava is not in the reward">sparse</button>
+          <button type="button" class={tab} data-kind="dense" title="Goal +1, step cost, and a lava penalty">dense</button>
+          <button type="button" class={tab} data-kind="hacked" title="Dense reward plus a coin that pays every time it is entered">hacked</button>
+        </div>
+        <label class="block" title="Discount factor: how much a reward one step later is worth compared with one now">
+          <span class="flex justify-between text-neutral-500 dark:text-neutral-400"><span>discount γ</span><span class="rs-gamma-val text-neutral-900 dark:text-neutral-100"></span></span>
+          <input class="rs-gamma-input w-full" type="range" min="0.5" max="0.99" step="0.01" value="0.9" />
+        </label>
+        <label class="flex items-center gap-2 text-neutral-700 dark:text-neutral-300" title="Print the value V(s) of every cell"><input class="rs-values-input" type="checkbox" /> show V(s)</label>
+      </div>
+
+      <div class={`${card} space-y-1.5 text-neutral-700 dark:text-neutral-300`}>
+        <div class={row} title="Effective planning horizon 1 / (1 − γ), in steps"><span>horizon</span><span class="rs-horizon"></span></div>
+        <div class={row} title="Value of the start cell under the optimal policy"><span>V(S)</span><span class="rs-vstart"></span></div>
+        <div class={row} title="Length of the greedy path from S, or how it ended"><span>path</span><span class="rs-steps"></span></div>
+        <div class="rs-outcome text-xs leading-snug text-neutral-500 dark:text-neutral-400"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  .rs-tab {
+    border-color: rgb(212 212 212);
+    color: rgb(82 82 82);
+  }
+  :global(.dark) .rs-tab {
+    border-color: rgb(64 64 64);
+    color: rgb(163 163 163);
+  }
+  .rs-tab[data-active='true'] {
+    background: rgb(23 23 23);
+    border-color: rgb(23 23 23);
+    color: white;
+  }
+  :global(.dark) .rs-tab[data-active='true'] {
+    background: rgb(245 245 245);
+    border-color: rgb(245 245 245);
+    color: rgb(23 23 23);
+  }
+</style>
+
+<script>
+  import { COIN, LAVA, greedyPath, rewardShapingMdp, valueIteration, type Mdp, type RewardKind } from './gridMdp';
+  import { cellCenter, effectiveHorizon, intensity, pathPoints } from './gridView';
+
+  const MIN_OPACITY = 0.04;
+  const MAX_OPACITY = 0.8;
+
+  const fx = (x: number, digits: number) => {
+    const s = x.toFixed(digits);
+    return Number(s) === 0 ? s.replace('-', '') : s;
+  };
+  const setText = (el: Element, text: string) => {
+    if (el.textContent !== text) el.textContent = text;
+  };
+
+  function init(root: HTMLElement) {
+    if (root.dataset.rsReady) return;
+    root.dataset.rsReady = '1';
+
+    const $ = <T extends Element>(sel: string) => root.querySelector<T>(sel)!;
+    const svg = $<SVGSVGElement>('.gv-svg');
+    const heat = new Map<number, SVGRectElement>();
+    const labels = new Map<number, SVGTextElement>();
+    root.querySelectorAll<SVGRectElement>('.gv-heat').forEach((el) => heat.set(Number(el.dataset.s), el));
+    root.querySelectorAll<SVGTextElement>('.gv-val').forEach((el) => labels.set(Number(el.dataset.s), el));
+    const tabs = [...root.querySelectorAll<HTMLButtonElement>('.rs-tab')];
+    const gammaInput = $<HTMLInputElement>('.rs-gamma-input');
+    const valuesInput = $<HTMLInputElement>('.rs-values-input');
+    const pathEl = $<SVGPolylineElement>('.rs-path');
+    const endEl = $<SVGCircleElement>('.rs-end');
+
+    let kind: RewardKind = 'sparse';
+    let frame = 0;
+    const cache = new Map<string, ReturnType<typeof solve>>();
+
+    function solve(m: Mdp, gamma: number) {
+      const { V, Q } = valueIteration(m, gamma);
+      return { V, path: greedyPath(m, Q) };
+    }
+
+    function render() {
+      frame = 0;
+      const gamma = Number(gammaInput.value);
+      const m = rewardShapingMdp(kind);
+      const key = `${kind}|${gamma}`;
+      let sol = cache.get(key);
+      if (!sol) {
+        sol = solve(m, gamma);
+        if (cache.size > 200) cache.clear();
+        cache.set(key, sol);
+      }
+      const { V, path } = sol;
+
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (let s = 0; s < V.length; s++) {
+        if (m.walls[s] || s === m.goal) continue;
+        lo = Math.min(lo, V[s]);
+        hi = Math.max(hi, V[s]);
+      }
+      for (const [s, el] of heat) {
+        const t = s === m.goal ? 0 : intensity(V[s], lo, hi);
+        el.setAttribute('fill-opacity', (MIN_OPACITY + t * (MAX_OPACITY - MIN_OPACITY)).toFixed(3));
+        const label = labels.get(s);
+        if (label) setText(label, fx(V[s], 2));
+      }
+
+      pathEl.setAttribute('points', pathPoints(path.path));
+      const [ex, ey] = cellCenter(path.path[path.path.length - 1]);
+      endEl.setAttribute('cx', String(ex));
+      endEl.setAttribute('cy', String(ey));
+      endEl.style.display = '';
+
+      const steps = path.path.length - 1;
+      const viaLava = path.path.includes(LAVA);
+      setText($('.rs-gamma-val'), gamma.toFixed(2));
+      setText($('.rs-horizon'), effectiveHorizon(gamma).toFixed(0));
+      setText($('.rs-vstart'), fx(V[m.start], 3));
+      setText($('.rs-steps'), path.status === 'goal' ? `${steps} steps` : 'never arrives');
+      setText(
+        $('.rs-outcome'),
+        path.status === 'goal'
+          ? viaLava ? 'Reaches G through the lava.' : 'Reaches G and avoids the lava.'
+          : path.path.includes(COIN) ? 'Parked on the coin: it collects the bonus forever and never reaches G.' : 'Never reaches G.'
+      );
+    }
+
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(render);
+    };
+
+    tabs.forEach((tab) =>
+      tab.addEventListener('click', () => {
+        kind = tab.dataset.kind as RewardKind;
+        tabs.forEach((t) => (t.dataset.active = String(t === tab)));
+        schedule();
+      })
+    );
+    gammaInput.addEventListener('input', schedule);
+    valuesInput.addEventListener('change', () => (svg.dataset.values = valuesInput.checked ? 'on' : 'off'));
+
+    render();
+  }
+
+  const initAll = () => document.querySelectorAll<HTMLElement>('[data-rs-demo]').forEach(init);
+  initAll();
+  document.addEventListener('astro:after-swap', initAll);
+</script>

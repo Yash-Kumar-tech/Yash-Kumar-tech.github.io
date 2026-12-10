@@ -1,0 +1,332 @@
+---
+/**
+ * Feedback-gain and moving-obstacle sandbox (02-classical-robotics.mdx, after Figure 2.4).
+ * The simulation lives in ./feedbackSim.ts; this file draws the scene and wires up the controls.
+ * The math frame is y-up in units of l; the SVG puts the base at (BASE_X, FLOOR_Y), SCALE px per l.
+ */
+import DiagramDefs from '../diagrams/DiagramDefs.astro';
+import DemoHint from './DemoHint.astro';
+import { D_MIN, L, OBSTACLE, TARGET, initialState } from './feedbackSim';
+import { joints, midpoint, type Vec2 } from './kinematics';
+
+const SCALE = 130;
+const BASE_X = 70;
+const FLOOR_Y = 300;
+const WIDTH = 560;
+const HEIGHT = 340;
+
+const toSvg = (v: Vec2): Vec2 => [BASE_X + v[0] * SCALE, FLOOR_Y - v[1] * SCALE];
+const start = initialState();
+const arm = joints(start.q, L);
+const [elbow, ee] = [arm.elbow, arm.ee].map(toSvg);
+const base = toSvg([0, 0]);
+const mid = toSvg(midpoint(start.q, L));
+const target = toSvg(TARGET.center);
+const bodyW = 2 * OBSTACLE.halfWidth * SCALE;
+const bodyH = OBSTACLE.height * SCALE;
+
+const card = 'rounded border border-neutral-200/80 dark:border-neutral-800/80 bg-white/60 dark:bg-neutral-950/60 p-3';
+const button = 'px-2 py-0.5 rounded border border-neutral-300 dark:border-neutral-700 cursor-pointer';
+const row = 'flex justify-between';
+---
+
+<div
+  class="fb-demo not-prose my-8 lg:-mx-16 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-900/50 overflow-hidden"
+  data-fb-demo
+  data-scale={SCALE}
+  data-base-x={BASE_X}
+  data-floor-y={FLOOR_Y}
+>
+  <div class="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-neutral-200 dark:border-neutral-800 bg-neutral-100/70 dark:bg-neutral-900 text-[13px] font-mono">
+    <span class="px-1.5 py-0.5 rounded bg-neutral-200 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 font-semibold">Feedback loop</span>
+    <span class="text-neutral-500 dark:text-neutral-400">q̇ = J⁺(ṗ* + k<sub>p</sub>Δp)</span>
+  </div>
+
+  <DemoHint>
+    <p><b>What it shows.</b> The arm tracks a target moving along the dashed figure-eight using diff-IK with proportional feedback, q̇ = J⁺(ṗ* + k<sub>p</sub>Δp). The target's velocity ṗ* is known, but the joints also drift in ways the controller doesn't model, so feedback has to cancel that drift. Meanwhile a rigid wall slides back and forth; <b>d</b> is the gap between its left face and the midpoint of link 2.</p>
+    <p><b>Controls.</b> <b>k<sub>p</sub></b> is the feedback gain. <b>Obstacle noise</b> adds a random ε to the wall's velocity at every control cycle. <b>Clearance repulsion</b> adds a correction that pushes the link-2 midpoint away from the wall whenever d falls below the dashed red line (0.25 l), using the same gain.</p>
+    <p><b>How to read it.</b> The sparkline and ‖Δp‖ are the tracking error; with the drift in play it shrinks roughly as 1/k<sub>p</sub>, so low gain leaves the arm lagging behind p*. A negative d (shown in red) means the midpoint is inside the wall, a collision, and <b>min d</b> keeps the worst value since the last reset. Try it with repulsion off (the arm ignores the wall and eventually hits it), then on: d stays positive at moderate gains, but the arm is pushed off the path, so ‖Δp‖ rises. At very low gain the push is too weak to prevent contact, and noise makes the wall harder to avoid.</p>
+  </DemoHint>
+
+  <div class="p-3 sm:p-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_240px] items-start">
+    <svg
+      class="dg fb-svg w-full h-auto"
+      viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+      role="img"
+      aria-label="A two-link arm tracking a moving target while a rigid wall slides along the horizontal axis; the clearance d between the wall and the midpoint of the second link is monitored."
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <title>Feedback gain and moving obstacle</title>
+      <DiagramDefs uid="fb" />
+
+      <line class="dg-line-muted" x1="20" y1={FLOOR_Y} x2={WIDTH - 20} y2={FLOOR_Y}></line>
+      <rect fill="url(#fb-hatch)" x="20" y={FLOOR_Y} width={WIDTH - 40} height="8" opacity="0.6"></rect>
+
+      <path class="dg-line-muted dg-dash dg-thin fb-trail" d=""></path>
+
+      <!-- wall; x is set from the simulation -->
+      <g class="fb-body">
+        <rect class="dg-obstacle" x={-bodyW / 2} y={FLOOR_Y - bodyH} width={bodyW} height={bodyH} rx="4"></rect>
+        <rect fill="url(#fb-hatch-warn)" x={-bodyW / 2} y={FLOOR_Y - bodyH} width={bodyW} height={bodyH} rx="4"></rect>
+        <text class="dg-t dg-t-sm dg-t-warn" x="0" y={FLOOR_Y - bodyH - 8} text-anchor="middle">rigid body</text>
+      </g>
+      <line class="dg-line-warn dg-dash dg-thin fb-dmin" y1={FLOOR_Y - bodyH} y2={FLOOR_Y} style="display:none"></line>
+
+      <!-- clearance d from the link-2 midpoint to the wall -->
+      <line class="dg-line-accent dg-dash fb-clear" x1={mid[0]} y1={mid[1]} x2={mid[0]} y2={mid[1]}></line>
+      <text class="dg-t dg-t-accent dg-math fb-clear-label" text-anchor="middle">d</text>
+
+      <!-- arm -->
+      <line class="dg-link fb-link1" x1={base[0]} y1={base[1]} x2={elbow[0]} y2={elbow[1]}></line>
+      <line class="dg-link fb-link2" x1={elbow[0]} y1={elbow[1]} x2={ee[0]} y2={ee[1]}></line>
+      <circle class="dg-joint" cx={base[0]} cy={base[1]} r="8"></circle>
+      <circle class="dg-joint fb-elbow" cx={elbow[0]} cy={elbow[1]} r="8"></circle>
+      <circle class="dg-ee fb-ee" cx={ee[0]} cy={ee[1]} r="6"></circle>
+      <circle fill="var(--dg-bg)" stroke="var(--dg-accent)" stroke-width="2" class="fb-mid" cx={mid[0]} cy={mid[1]} r="4.5"></circle>
+
+      <!-- moving target p* -->
+      <g class="fb-target" transform={`translate(${target[0]} ${target[1]})`}>
+        <circle class="dg-line-amber" r="10"></circle>
+        <line class="dg-line-amber" x1="-15" y1="0" x2="15" y2="0"></line>
+        <line class="dg-line-amber" x1="0" y1="-15" x2="0" y2="15"></line>
+        <text class="dg-t dg-t-amber dg-math" x="14" y="-12">p*</text>
+      </g>
+    </svg>
+
+    <div class="space-y-3 text-[13px] font-mono">
+      <div class={`space-y-3 ${card}`}>
+        <label class="block" title="Proportional gain: how strongly the tracking error is fed back. Higher gain holds the target more tightly">
+          <span class="flex justify-between text-neutral-500 dark:text-neutral-400"><span>gain k<sub>p</sub></span><span class="fb-kp-val text-neutral-900 dark:text-neutral-100"></span></span>
+          <input class="fb-kp-input w-full" type="range" min="0.5" max="12" step="0.5" value="4" />
+        </label>
+        <label class="flex items-center gap-2 text-neutral-700 dark:text-neutral-300" title="Add random noise to the wall's velocity every control cycle"><input class="fb-noise-input" type="checkbox" /> obstacle noise ε ~ 𝒩(0, 1)</label>
+        <label class="flex items-center gap-2 text-neutral-700 dark:text-neutral-300" title="Push the link-2 midpoint away from the wall whenever the clearance drops below 0.25 l"><input class="fb-repel-input" type="checkbox" /> clearance repulsion</label>
+        <div class="flex gap-2">
+          <button type="button" class={`fb-play ${button}`} title="Pause or resume the simulation">pause</button>
+          <button type="button" class={`fb-reset ${button}`} title="Restart from the initial state and clear min d and the error history">reset</button>
+        </div>
+      </div>
+
+      <div class={`${card} space-y-1.5 text-neutral-700 dark:text-neutral-300`}>
+        <div class={row} title="Distance between the end-effector and the moving target"><span>‖Δp‖</span><span class="fb-err"></span></div>
+        <div class={row} title="Horizontal gap between the wall's left face and the link-2 midpoint; negative (red) means a collision"><span>clearance d</span><span class="fb-d"></span></div>
+        <div class={row} title="Smallest clearance seen since the last reset"><span>min d</span><span class="fb-min-d"></span></div>
+        <svg class="dg w-full h-auto pt-1" viewBox="0 0 200 48" role="img" aria-label="Tracking error over the last five seconds">
+          <rect class="dg-box" x="0.5" y="0.5" width="199" height="47" rx="3" style="stroke:var(--dg-faint)"></rect>
+          <polyline class="dg-line-accent fb-spark" points="" style="stroke-width:1.5"></polyline>
+        </svg>
+        <div class="text-xs text-neutral-400 dark:text-neutral-500 leading-snug">‖Δp‖ over the last 5 s · repulsion keeps d ≥ {D_MIN}</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  .fb-target {
+    pointer-events: none;
+  }
+  .fb-hit {
+    color: rgb(220 38 38);
+  }
+  :global(.dark) .fb-hit {
+    color: rgb(248 113 113);
+  }
+</style>
+
+<script>
+  import { D_MIN, DT, L, OBSTACLE, TARGET, clearance, initialState, stepSim, targetAt } from './feedbackSim';
+  import { joints, midpoint, type Vec2 } from './kinematics';
+
+  const MAX_FRAME_S = 0.05; // longest frame the simulation will catch up on
+  const SAMPLE_EVERY = 4; // control cycles per history sample (30 Hz)
+  const HISTORY = 150; // samples kept, 5 s
+  const SPARK_W = 200;
+  const SPARK_H = 48;
+  const SPARK_MAX_ERR = 0.5;
+  const TRAIL_POINTS = 60;
+
+  /** toFixed without a negative zero ("-0.000") from float noise. */
+  function fx(x: number, digits: number): string {
+    const s = x.toFixed(digits);
+    return Number(s) === 0 ? s.replace('-', '') : s;
+  }
+
+  function setText(el: Element, text: string) {
+    if (el.textContent !== text) el.textContent = text;
+  }
+
+  function init(root: HTMLElement) {
+    if (root.dataset.fbReady) return;
+    root.dataset.fbReady = '1';
+
+    const scale = Number(root.dataset.scale);
+    const baseX = Number(root.dataset.baseX);
+    const floorY = Number(root.dataset.floorY);
+    const toSvg = (v: Vec2): Vec2 => [baseX + v[0] * scale, floorY - v[1] * scale];
+
+    const $ = <T extends Element>(sel: string) => root.querySelector<T>(sel)!;
+    const kpInput = $<HTMLInputElement>('.fb-kp-input');
+    const noiseInput = $<HTMLInputElement>('.fb-noise-input');
+    const repelInput = $<HTMLInputElement>('.fb-repel-input');
+    const playButton = $<HTMLButtonElement>('.fb-play');
+    const body = $<SVGGElement>('.fb-body');
+    const dminLine = $<SVGLineElement>('.fb-dmin');
+    const clearLine = $<SVGLineElement>('.fb-clear');
+    const clearLabel = $<SVGTextElement>('.fb-clear-label');
+    const link1 = $<SVGLineElement>('.fb-link1');
+    const link2 = $<SVGLineElement>('.fb-link2');
+    const elbowEl = $<SVGCircleElement>('.fb-elbow');
+    const eeEl = $<SVGCircleElement>('.fb-ee');
+    const midEl = $<SVGCircleElement>('.fb-mid');
+    const targetEl = $<SVGGElement>('.fb-target');
+    const spark = $<SVGPolylineElement>('.fb-spark');
+    const errText = $('.fb-err');
+    const dText = $('.fb-d');
+    const minDText = $('.fb-min-d');
+    const kpText = $('.fb-kp-val');
+
+    // dashed path the target follows, sampled over one period
+    const period = (2 * Math.PI) / TARGET.omega;
+    const trail = Array.from({ length: TRAIL_POINTS + 1 }, (_, i) => toSvg(targetAt((i / TRAIL_POINTS) * period).p));
+    $('.fb-trail').setAttribute('d', `M ${trail.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' L ')} Z`);
+
+    const opts = { kp: Number(kpInput.value), lambda: 0.1, noise: false, repel: false };
+    let sim = initialState();
+    let minD = Infinity;
+    let stepCount = 0;
+    const history = new Float32Array(HISTORY);
+    let historyLen = 0;
+    let historyHead = 0; // next write position
+    let running = true;
+    let visible = true;
+    let rafId = 0;
+    let lastTime = 0;
+    let accumulator = 0;
+
+    const trackingError = () => {
+      const { p } = targetAt(sim.t);
+      const { ee } = joints(sim.q, L);
+      return Math.hypot(p[0] - ee[0], p[1] - ee[1]);
+    };
+
+    function pushHistory(err: number) {
+      history[historyHead] = err;
+      historyHead = (historyHead + 1) % HISTORY;
+      historyLen = Math.min(historyLen + 1, HISTORY);
+    }
+
+    function render() {
+      const { elbow, ee } = joints(sim.q, L);
+      const [ex, ey] = toSvg(elbow);
+      const [tx, ty] = toSvg(ee);
+      link1.setAttribute('x2', String(ex));
+      link1.setAttribute('y2', String(ey));
+      link2.setAttribute('x1', String(ex));
+      link2.setAttribute('y1', String(ey));
+      link2.setAttribute('x2', String(tx));
+      link2.setAttribute('y2', String(ty));
+      elbowEl.setAttribute('cx', String(ex));
+      elbowEl.setAttribute('cy', String(ey));
+      eeEl.setAttribute('cx', String(tx));
+      eeEl.setAttribute('cy', String(ty));
+
+      const [mx, my] = toSvg(midpoint(sim.q, L));
+      midEl.setAttribute('cx', String(mx));
+      midEl.setAttribute('cy', String(my));
+
+      const [wx] = toSvg([sim.xB, 0]);
+      body.setAttribute('transform', `translate(${wx} 0)`);
+      const faceX = wx - OBSTACLE.halfWidth * scale;
+      clearLine.setAttribute('x1', String(mx));
+      clearLine.setAttribute('y1', String(my));
+      clearLine.setAttribute('x2', String(faceX));
+      clearLine.setAttribute('y2', String(my));
+      clearLabel.setAttribute('x', String((mx + faceX) / 2));
+      clearLabel.setAttribute('y', String(my - 8));
+      const dminX = faceX - D_MIN * scale;
+      dminLine.setAttribute('x1', String(dminX));
+      dminLine.setAttribute('x2', String(dminX));
+
+      const [px, py] = toSvg(targetAt(sim.t).p);
+      targetEl.setAttribute('transform', `translate(${px} ${py})`);
+
+      const d = clearance(sim.q, sim.xB);
+      setText(errText, fx(trackingError(), 3));
+      setText(dText, fx(d, 3));
+      dText.classList.toggle('fb-hit', d < 0);
+      setText(minDText, Number.isFinite(minD) ? fx(minD, 3) : '—');
+      minDText.classList.toggle('fb-hit', minD < 0);
+
+      const points: string[] = [];
+      for (let i = 0; i < historyLen; i++) {
+        const v = history[(historyHead - historyLen + i + HISTORY) % HISTORY];
+        const x = (i / (HISTORY - 1)) * SPARK_W;
+        const y = SPARK_H - 2 - Math.min(v / SPARK_MAX_ERR, 1) * (SPARK_H - 4);
+        points.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+      }
+      spark.setAttribute('points', points.join(' '));
+    }
+
+    function frame(now: number) {
+      rafId = 0;
+      if (!running || !visible) return;
+
+      accumulator += Math.min(Math.max((now - lastTime) / 1000, 0), MAX_FRAME_S);
+      lastTime = now;
+      while (accumulator >= DT) {
+        stepSim(sim, opts);
+        minD = Math.min(minD, clearance(sim.q, sim.xB));
+        if (++stepCount % SAMPLE_EVERY === 0) pushHistory(trackingError());
+        accumulator -= DT;
+      }
+      render();
+      rafId = requestAnimationFrame(frame);
+    }
+
+    function wake() {
+      if (rafId || !running || !visible) return;
+      lastTime = performance.now();
+      accumulator = 0;
+      rafId = requestAnimationFrame(frame);
+    }
+
+    function reset() {
+      sim = initialState();
+      minD = Infinity;
+      stepCount = 0;
+      historyLen = 0;
+      historyHead = 0;
+      render();
+      wake();
+    }
+
+    kpInput.addEventListener('input', () => {
+      opts.kp = Number(kpInput.value);
+      setText(kpText, opts.kp.toFixed(1));
+    });
+    noiseInput.addEventListener('change', () => (opts.noise = noiseInput.checked));
+    repelInput.addEventListener('change', () => {
+      opts.repel = repelInput.checked;
+      dminLine.style.display = opts.repel ? '' : 'none';
+    });
+    playButton.addEventListener('click', () => {
+      running = !running;
+      playButton.textContent = running ? 'pause' : 'play';
+      wake();
+    });
+    $('.fb-reset').addEventListener('click', reset);
+
+    new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      wake();
+    }).observe(root);
+
+    setText(kpText, opts.kp.toFixed(1));
+    render();
+    wake();
+  }
+
+  const initAll = () => document.querySelectorAll<HTMLElement>('[data-fb-demo]').forEach(init);
+  initAll();
+  document.addEventListener('astro:after-swap', initAll);
+</script>

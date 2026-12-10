@@ -1,0 +1,25 @@
+---
+/** Database/queue/buffer cylinder with centred label. Use inside an <svg class="dg">. */
+import Rich from './Rich.astro';
+interface Props {
+  x: number; y: number; w: number; h: number;
+  label?: string;
+  tone?: 'default' | 'muted' | 'accent' | 'amber';
+  ry?: number;
+}
+const { x, y, w, h, label, tone = 'default', ry = 8 } = Astro.props;
+const cls = tone === 'default' ? 'dg-node' : `dg-node-${tone}`;
+const rx = w / 2;
+const body = `M ${x} ${y + ry} L ${x} ${y + h - ry} A ${rx} ${ry} 0 0 0 ${x + w} ${y + h - ry} L ${x + w} ${y + ry}`;
+const lines = (label ?? '').split('\n');
+const y0 = y + ry + (h - ry) / 2 + 3 - ((lines.length - 1) * 15) / 2;
+---
+<g>
+  <path class={cls} d={`${body} A ${rx} ${ry} 0 0 0 ${x} ${y + ry} Z`}></path>
+  <ellipse class={cls} cx={x + rx} cy={y + ry} rx={rx} ry={ry}></ellipse>
+  {label && (
+    <text class="dg-t" style="font-size:14px" x={x + rx} y={y0 + 3} text-anchor="middle">
+      {lines.map((ln, i) => <tspan x={x + rx} dy={i === 0 ? undefined : 15}><Rich text={ln} /></tspan>)}
+    </text>
+  )}
+</g>

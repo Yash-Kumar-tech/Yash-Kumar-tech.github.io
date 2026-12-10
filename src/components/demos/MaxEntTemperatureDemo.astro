@@ -1,0 +1,196 @@
+---
+/**
+ * Entropy temperature explorer for max-entropy RL / SAC (03-robot-rl.mdx, section 3.2.1).
+ * Soft value iteration (./gridMdp.ts) on a two-corridor grid; ./gridView.ts holds the drawing maths.
+ */
+import DemoHint from './DemoHint.astro';
+import GridBoard from './GridBoard.astro';
+import { GOAL_REWARD, MOVES, STEP_PENALTY, twoRouteMdp } from './gridMdp';
+import { cellCenter } from './gridView';
+
+const mdp = twoRouteMdp();
+const arrowCells = mdp.walls.map((wall, s) => ({ wall, s })).filter((c) => !c.wall && c.s !== mdp.goal).map((c) => c.s);
+const ROLLOUTS = 12;
+const card = 'rounded border border-neutral-200/80 dark:border-neutral-800/80 bg-white/60 dark:bg-neutral-950/60 p-3';
+const button = 'px-2 py-0.5 rounded border border-neutral-300 dark:border-neutral-700 cursor-pointer';
+const row = 'flex justify-between gap-3';
+---
+
+<div
+  class="mx-demo not-prose my-8 lg:-mx-16 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-900/50 overflow-hidden"
+  data-mx-demo
+  data-rollouts={ROLLOUTS}
+>
+  <div class="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-neutral-200 dark:border-neutral-800 bg-neutral-100/70 dark:bg-neutral-900 text-[13px] font-mono">
+    <span class="px-1.5 py-0.5 rounded bg-neutral-200 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 font-semibold">Entropy temperature</span>
+    <span class="text-neutral-500 dark:text-neutral-400">π(a | s) ∝ exp(Q(s, a) / α)</span>
+  </div>
+
+  <DemoHint>
+    <p><b>What it shows.</b> Max-entropy RL on a grid with a block in the middle: a shorter, wider corridor over the top and a longer, narrower one underneath. For each α the soft Q-values are solved exactly (soft value iteration) and the policy is the Boltzmann distribution over them, the same form SAC's update projects onto. Goal reward is +{GOAL_REWARD} and every step costs {STEP_PENALTY}.</p>
+    <p><b>Controls.</b> The <b>α</b> slider (log scale) sets how much the policy is paid for being random. <b>policy arrows</b> draw, for every cell, one arrow per action whose length is that action's probability. <b>sample rollouts</b> draws {ROLLOUTS} paths sampled from the policy; <b>resample</b> draws new ones. Blue shading is the expected number of visits to each cell over 40 steps.</p>
+    <p><b>How to read it.</b> At <b>low α</b> the policy is essentially deterministic: long arrows, all the rollouts on top of each other, one corridor (the shorter one) taken, as with a DDPG-style policy. Around <b>α ≈ 0.4</b> the two corridors have comparable probability, so the rollouts split and the arrows get shorter. At <b>high α</b> the policy approaches uniform random: arrows shrink to a star, the rollouts wander, and few reach G within 40 steps. α is relative to the reward scale: it only matters in comparison to the reward differences between actions.</p>
+  </DemoHint>
+
+  <div class="p-3 sm:p-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_240px] items-start">
+    <GridBoard
+      uid="mx"
+      walls={mdp.walls}
+      w={mdp.w}
+      h={mdp.h}
+      start={mdp.start}
+      goal={mdp.goal}
+      label="A grid world with a central block, a short wide corridor above and a longer narrow one below; arrows show the policy and thin lines show sampled rollouts."
+    >
+      <g class="mx-arrows" style="pointer-events:none">
+        {arrowCells.flatMap((s) =>
+          MOVES.map((_, a) => (
+            <line class="dg-line-accent mx-arrow" data-s={s} data-a={a} x1={cellCenter(s)[0]} y1={cellCenter(s)[1]} x2={cellCenter(s)[0]} y2={cellCenter(s)[1]} marker-end="url(#mx-arrow-accent)" style="stroke-width:1.5;opacity:0.65;display:none"></line>
+          ))
+        )}
+      </g>
+      <g class="mx-rollouts" style="pointer-events:none">
+        {Array.from({ length: ROLLOUTS }, () => (
+          <polyline class="dg-line mx-roll" points="" style="stroke-width:2;opacity:0.4"></polyline>
+        ))}
+      </g>
+    </GridBoard>
+
+    <div class="space-y-3 text-[13px] font-mono">
+      <div class={`space-y-3 ${card}`}>
+        <label class="block" title="Entropy temperature: how strongly the policy is rewarded for being random, on a log scale">
+          <span class="flex justify-between text-neutral-500 dark:text-neutral-400"><span>temperature α</span><span class="mx-alpha-val text-neutral-900 dark:text-neutral-100"></span></span>
+          <input class="mx-alpha-input w-full" type="range" min="0" max="100" step="1" value="20" />
+        </label>
+        <label class="flex items-center gap-2 text-neutral-700 dark:text-neutral-300" title="One arrow per action in every cell; length is the action's probability"><input class="mx-arrows-input" type="checkbox" checked /> policy arrows</label>
+        <label class="flex items-center gap-2 text-neutral-700 dark:text-neutral-300" title="Paths sampled from the current policy"><input class="mx-rollouts-input" type="checkbox" checked /> sample rollouts</label>
+        <button type="button" class={`mx-resample ${button}`} title="Draw a new set of rollouts from the same policy">resample</button>
+      </div>
+
+      <div class={`${card} space-y-1.5 text-neutral-700 dark:text-neutral-300`}>
+        <div class={row} title="Share of crossings of the block's middle column that go through the top corridor, from expected visit counts"><span>top corridor</span><span class="mx-top"></span></div>
+        <div class={row} title="Probability that the soft policy reaches the goal within 40 steps (exact, not sampled)"><span>reach G ≤ 40</span><span class="mx-reach"></span></div>
+        <div class={row} title="Rollouts in the current sample that reached the goal"><span>sampled</span><span class="mx-sampled"></span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  import { MOVES, boltzmann, occupancy, sampleRollout, softValueIteration, twoRouteMdp, type Mdp } from './gridMdp';
+  import { arrowEnd, corridorShare, intensity, pathPoints, visitCounts } from './gridView';
+
+  const GAMMA = 0.95;
+  const HORIZON = 40;
+  const ALPHA_MIN = 0.02;
+  const ALPHA_MAX = 2;
+  const MIN_ARROW = 0.12; // hide arrows for actions with less probability than this
+  const MIN_OPACITY = 0.03;
+  const MAX_OPACITY = 0.75;
+  const JITTER = 7; // px offset per rollout so overlapping paths stay visible
+
+  const setText = (el: Element, text: string) => {
+    if (el.textContent !== text) el.textContent = text;
+  };
+  const alphaFromSlider = (v: number) => ALPHA_MIN * (ALPHA_MAX / ALPHA_MIN) ** (v / 100);
+
+  function init(root: HTMLElement) {
+    if (root.dataset.mxReady) return;
+    root.dataset.mxReady = '1';
+
+    const m: Mdp = twoRouteMdp();
+    const $ = <T extends Element>(sel: string) => root.querySelector<T>(sel)!;
+    const heat = new Map<number, SVGRectElement>();
+    root.querySelectorAll<SVGRectElement>('.gv-heat').forEach((el) => heat.set(Number(el.dataset.s), el));
+    const arrows = [...root.querySelectorAll<SVGLineElement>('.mx-arrow')];
+    const rolls = [...root.querySelectorAll<SVGPolylineElement>('.mx-roll')];
+    const alphaInput = $<HTMLInputElement>('.mx-alpha-input');
+    const arrowsInput = $<HTMLInputElement>('.mx-arrows-input');
+    const rolloutsInput = $<HTMLInputElement>('.mx-rollouts-input');
+    const arrowGroup = $<SVGGElement>('.mx-arrows');
+    const rollGroup = $<SVGGElement>('.mx-rollouts');
+
+    let alpha = ALPHA_MIN;
+    let Q: number[][] = [];
+    let frame = 0;
+    const cache = new Map<number, { Q: number[][]; heat: Float64Array; top: number; reach: number }>();
+
+    function solve(a: number) {
+      const { Q } = softValueIteration(m, GAMMA, a);
+      const rows = occupancy(m, Q, a, HORIZON);
+      const visits = visitCounts(rows);
+      return { Q, heat: visits, top: corridorShare(visits), reach: rows[rows.length - 1][m.goal] };
+    }
+
+    function drawPolicy() {
+      const sol = cache.get(alpha)!;
+      let hi = 0;
+      for (let s = 0; s < sol.heat.length; s++) if (!m.walls[s] && s !== m.goal) hi = Math.max(hi, sol.heat[s]);
+      for (const [s, el] of heat) {
+        const t = s === m.goal ? 0 : Math.sqrt(intensity(sol.heat[s], 0, hi));
+        el.setAttribute('fill-opacity', (MIN_OPACITY + t * (MAX_OPACITY - MIN_OPACITY)).toFixed(3));
+      }
+
+      const pi = new Map<number, number[]>();
+      for (const arrow of arrows) {
+        const s = Number(arrow.dataset.s);
+        const a = Number(arrow.dataset.a);
+        if (!pi.has(s)) pi.set(s, boltzmann(sol.Q[s], alpha));
+        const p = pi.get(s)![a];
+        if (p < MIN_ARROW) {
+          arrow.style.display = 'none';
+          continue;
+        }
+        const [x2, y2] = arrowEnd(s, a, p, MOVES);
+        arrow.setAttribute('x2', x2.toFixed(1));
+        arrow.setAttribute('y2', y2.toFixed(1));
+        arrow.style.display = '';
+      }
+    }
+
+    function drawRollouts() {
+      let reached = 0;
+      for (const roll of rolls) {
+        const r = sampleRollout(m, Q, alpha, Math.random, HORIZON);
+        if (r.status === 'goal') reached++;
+        roll.setAttribute('points', pathPoints(r.path));
+        roll.setAttribute('transform', `translate(${((Math.random() - 0.5) * 2 * JITTER).toFixed(1)} ${((Math.random() - 0.5) * 2 * JITTER).toFixed(1)})`);
+      }
+      setText($('.mx-sampled'), `${reached} / ${rolls.length}`);
+    }
+
+    function render() {
+      frame = 0;
+      alpha = alphaFromSlider(Number(alphaInput.value));
+      const key = Number(alpha.toFixed(4));
+      let sol = cache.get(key);
+      if (!sol) {
+        sol = solve(alpha);
+        if (cache.size > 200) cache.clear();
+        cache.set(key, sol);
+      }
+      alpha = key;
+      Q = sol.Q;
+      drawPolicy();
+      drawRollouts();
+      setText($('.mx-alpha-val'), alpha.toFixed(2));
+      setText($('.mx-top'), `${Math.round(sol.top * 100)}%`);
+      setText($('.mx-reach'), `${Math.round(sol.reach * 100)}%`);
+    }
+
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(render);
+    };
+
+    alphaInput.addEventListener('input', schedule);
+    arrowsInput.addEventListener('change', () => (arrowGroup.style.display = arrowsInput.checked ? '' : 'none'));
+    rolloutsInput.addEventListener('change', () => (rollGroup.style.display = rolloutsInput.checked ? '' : 'none'));
+    $('.mx-resample').addEventListener('click', drawRollouts);
+
+    render();
+  }
+
+  const initAll = () => document.querySelectorAll<HTMLElement>('[data-mx-demo]').forEach(init);
+  initAll();
+  document.addEventListener('astro:after-swap', initAll);
+</script>

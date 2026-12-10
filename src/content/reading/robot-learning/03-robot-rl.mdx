@@ -1,0 +1,687 @@
+---
+title: "Part 3: Robot (Reinforcement) Learning"
+author: "Francesco Capuano, Caroline Pascal, Adil Zouitine, Thomas Wolf, Michel Aractingi"
+status: "Read"
+tags: ["Robotics", "Reinforcement Learning", "LeRobot"]
+description: "Section 3 of Robot Learning: A Tutorial — concise RL primer, real-world RL for robotics, and simulator/reward design limitations."
+url: "https://arxiv.org/abs/2510.12403"
+year: 2025
+type: "Paper"
+pubDate: 2026-12-02
+series:
+  name: "Robot Learning: A Tutorial (LeRobot)"
+  order: 3
+---
+
+import Figure from '../../../components/diagrams/Figure.astro';
+import AgentEnvironment from '../../../components/diagrams/AgentEnvironment.astro';
+import AlgorithmStack from '../../../components/diagrams/AlgorithmStack.astro';
+import HilSerlArchitecture from '../../../components/diagrams/HilSerlArchitecture.astro';
+import RewardShapingDemo from '../../../components/demos/RewardShapingDemo.astro';
+import MaxEntTemperatureDemo from '../../../components/demos/MaxEntTemperatureDemo.astro';
+import HilSerlToyDemo from '../../../components/demos/HilSerlToyDemo.astro';
+
+Learning-based techniques for robotics address the limitations presented in the previous chapter. In particular, they replace brittle multi-stage control with monolithic visuomotor policies that map sensory inputs directly to actions. By supporting diverse modalities and automatic feature extraction, these policies can learn from interaction data without explicit dynamics models - an advantage when the robot and environment are difficult or impossible to model - and benefit from growing open robotics datasets. 
+
+**Reinforcement Learning (RL)** and **Behavioral Cloning (BC)** are the two prominent classes of methods here.
+
+
+
+This section covers RL - from MDP foundations to real-world hardware training (HIL-SERL).
+
+## 3.1 A (Concise) Introduction to RL
+RL studies how autonomous agents learn control strategies (policies) by acting continuously in an environment. Crucially for robotics, agents improve through trial and error from interaction data rather than explicit dynamics models. This feedback loop is closed by a scalar reward signal measuring how desirable each transition is toward the task goal.
+
+<Figure number="3.1" caption="Agent–environment interaction: at each step the agent samples an action from its policy, and the environment (dynamics D) returns the next state and a scalar reward.">
+  <AgentEnvironment />
+</Figure>
+
+Formally, interactions between an agent and its environment are usually modeled via a Markov Decision Process (MDP). Representing robotics problems via MDPs offers several advantages, including:
+1. incorporating uncertainty through MDP's inherently stochastic formulation and
+2. providing a theoretically-sound framework for learning without an explicit model of the environment dynamics.
+
+Although MDPs can be formulated in continuous time, RL typically treats interactions as discrete steps $t = 0, 1, 2, 3, ..., T$.
+MDPs allowing for an unbounded number of interactions ($T\rightarrow+\infty$) are termed *infinite-horizon* as opposed to *finite-horizon* MDPs in which $T$ is finite. 
+
+Formally, a length-$T$ MDP is a tuple $\mathcal{M}=\langle\mathcal{S},\mathcal{A},\mathcal{D},r,\gamma,\rho,\mathcal{T}\rangle$, where:
+- $\mathcal{S}$ is the state space; $s_t\in\mathcal{S}$ denotes the (possibly non-directly observable) environment state at time $t$. States often comprise robot configuration and velocities $(q_t, \dot{q}_t)$ and can also accommodate sensor readings such as camera or audio streams.
+- $\mathcal{A}$ is the action space; $a_t\in\mathcal{A}$ may represent joint torques, joint velocities or even end-effector commands at timestep $t$. In general, actions correspond to commands intervening on the configuration of the robot.
+- $\mathcal{D}$ represents the (possibly non-deterministic) environment dynamics with $\mathcal{D}:\mathcal{S}\times\mathcal{A}\times\mathcal{S}\mapsto[0,1],\mathcal{D}(s_t,a_t,s_{t+1})=\mathbb{P}(s_{t+1}|s_t,a_t)$. E.g., for a planar manipulator dynamics could be considered deterministic when the environment is fully described and stochastic when unmodeled disturbances depending on non-observable parameters intervene.
+- $r:\mathcal{S}\times\mathcal{A}\times\mathcal{S}\rightarrow\mathbb{R}$ is the reward function. It scores each transition $(s_t, a_t, s_{t+1})$ towards a task goal. For example, a reward for moving quickly along the x-axis might combine forward progress and speed $(p_{x_t}, \dot{p}_{x_t})$ while penalizing low height $-\frac{1}{p_{z_t}}$ to discourage falling over: $r(s_t) = p_{x_t} \cdot \dot{p}_{x_t} - \frac{1}{p_{z_t}}$
+
+Lastly, $\gamma\in[0,1)$ represents the discount factor regulating preference for immediate versus long-term reward (with an effective horizon equal to $\frac{1}{1-\gamma}$) and $\rho$ is the distribution over $\mathcal{S}$ for the MDP's initial $s_0\sim\rho$.
+
+Therefore, a length-$T$ trajectory is the (random) sequence:
+$$
+\tau=(s_0,a_0,r_0,s_1,a_1,r_1, ..., s_{T-1}, a_{T-1}, r_{T-1}, s_T),
+$$
+with per-step rewards defined as $r_t=r(s_t,a_t,s_{t+1})$ for ease of notation.
+
+Assuming both the environment dynamics and conditional distribution over actions given states (the policy) to be Markovian:
+$$
+\mathbb{P}(s_{t+1}|s_t, a_t, s_{t-1}, a_{t-1}, ..., s_0, a_0)=\mathbb{P}(s_{t+1}|s_t, a_t)
+$$
+$$
+\mathbb{P}(a_t|s_t, a_{t-1}, s_{t-1}, ..., s_0, a_0) = \mathbb{P}(a_t|s_t)
+$$
+the probability of observing a given trajectory $\tau$ factorizes into:
+$$
+\mathbb{P}(\tau) = \mathbb{P}(s_0)\prod_{t=0}^{T-1}\mathbb{P}(s_{t+1}|s_t, a_t)\mathbb{P}(a_t|s_t)
+$$
+A policy $\mathbb{P}(a_t|s_t)$ is usually written $\pi(a_t|s_t)$ and parametrized by $\theta$ as $\pi_\theta(a_t|s_t)$. It is trained to maximize the discounted return - the sum of rewards over a trajectory:
+$$
+G(\tau)=\sum_{t=0}^{T-1}\gamma^tr_t
+$$
+
+Agents seek to learn control strategies (policies, $\pi_\theta$) maximizing the expected return $\mathbb{E}_{\tau\sim\pi_\theta}G(\tau)$.
+For fixed dynamics $\mathcal{D}$, taking the expectation over trajectories induces an ordering over the policy space $\Pi$, giving the objective $J:\Pi\mapsto\mathbb{R}$:
+$$
+J(\pi_\theta) = \mathbb{E}_{\tau\sim\mathbb{P}_{\theta;\mathcal{D}}}[G(\tau)]
+$$
+$$
+\mathbb{P}_{\theta;\mathcal{D}}(\tau)=\rho\prod_{t=0}^{T-1}\mathcal{D}(s_t, a_t, s_{t+1})\pi_\theta(a_t|s_t)
+$$
+MDPs naturally provide a framework to optimize over the space of the possible behaviors an agent might enact ($\pi\in\Pi$), searching for the optimal policy $\pi^*=\arg\max_\theta J(\pi_\theta)$, where $\theta$ is the parametrization adopted by the policy set $\Pi:\pi_\theta\in\Pi, \forall\theta$.
+
+In addition to providing a target for policy search, $G(\tau)$ can also be used to discriminate between states $s_t$ and $s_t, a_t$ pairs. Given any state $s\in\mathcal{S}$ -- e.g., given a configuration $q$ of a robot -- the state value function:
+$$
+V_\pi(s)=\mathbb{E}_{\tau\sim\pi}[G(\tau)|s_0=s]
+$$
+can be used to discriminate between desirable and undesirable states in terms of long-term (discounted) reward maximization, under a given policy $\pi$. Similarly, the state-action value function also conditions the cumulative discounted reward on selecting action $a$ when in $s$, and thereafter following $\pi$,
+$$
+Q_\pi(s, a) = \mathbb{E}_{\tau\sim\pi}\left[G(\tau)|s_0=s, a_0=a\right]
+$$
+Importantly, value functions are interrelated:
+$$
+Q_\pi(s_t, a_t)=\mathbb{E}_{s_{t+1}\sim\mathbb{P}(\cdot|s_t, a_t)}[r_t+\gamma V_\pi(s_{t+1})]
+$$
+$$
+V_{\pi}(s_t)=\mathbb{E}_{a_t\sim\pi(\cdot|s_t)}[Q_\pi(s_t, a_t)]
+$$
+inducing an ordering over states and state-action pairs under $\pi$, and value functions are thus central to most RL algorithms. 
+
+## 3.2 Real-world RL for Robotics
+
+While RL offers end-to-end visuomotor pipelines and learns directly from interaction data without explicit dynamics models, applying it to phyiscal hardware runs into two immediate bottlenecks:
+- Actions are typically explorative and can be erratic, especially early in training. On physical systems, untrained policies can command high velocities, self-colliding configurations or torques exceeding joint limits leading to potential hardware damage. Mitigating these risks requires external safeguards.
+- Learning efficiently remains problematic in RL, limiting the applicability of RL in real-world robotics due to consequently prohibitive timescales of training. Even strong algorithms such as SAC require a large number of transitions. Generating such data in real-world hardware is time-consuming.
+
+Training policies in simulation solves both issues but simulators require significant modeling effort and rely on assumptions limiting the possibilities to transfer the policies learned in simulation due to the discrepancy between real and simulated environments. 
+Domain Randomization (DR) bridges the reality gap by randomizing simulation parameters during training, exposing the plociy to diverse scenarios so it generates to real-world disturbances.
+In practice, DR is performed during training in simulation on simulated dynamics $\mathcal{D}$, further parameterized as $\mathcal{D}\equiv\mathcal{D}_\xi$, with a dynamics (random) vector $\xi$ drawn from an arbitrary distribution, $\xi\sim\Xi$. 
+For instance, we can decide to randomize the friction coefficient of the surface in a locomotion task or the center of mass of an object for a manipulation task. During training (usually at each episode's reset), a new $\xi$ is drawn and used to specify the environment's dynamics for that episode.
+
+DR is effective in transferring policies across the reality gap in real-world robotics but often requires extensive manual engineering.
+- Firstly, identifying which parameters to randomize (i.e., the support $\operatorname{supp}(\Xi)$ of $\Xi$) is a task-specific process. When locomoting over different terrains, randomizing the friction coefficient is a reasonable choice yet not completely resolutive as other factors (lighting conditions, temperature, joints' fatigue, etc) can be just as important in practice, making parameter selection another source of brittleness.
+- Selecting the dynamics distribution is also non-trivial. Distributions with low entropy risk failure at runtime due to limited robustness while excessive randomization can cause over-regularization and hinder performance. 
+
+Approaches to automatically select the randomization distribution $\Xi$ have also been investigated, using signals from the training process or tuning it to reproduce observed real-world trajectories. 
+**AutoDR** \cite{akkaya2019solving} uses a parametric uniform distribution $\mathcal{U}(a, b)$ as $\Xi$, widening the bounds $a, b$ as training progresses and the agent's performance improves.
+However, it requires significant tuning - the bounds are widened by a fixed, pre-specified amount $\Delta$ - and may disregard data when performance doesn't improve after a distribution update.
+**DORAEMON** \cite{tiboni2024domain} explicitly maximizes the entropy of $\Xi$ via an outer-loop objective, subject to performance constraints in the inner-loop RL problem.
+
+Other automatic DR methods tune $\Xi$ to align simulation with the real world as closely as possible. They either interleave simulated training with periodic real-world rollouts to adjust $\Xi$, or fit $\Xi$ to a pre-collected set of real-world trajectories under a likelihood objective.
+
+While DR is promising, it doesn't address the fundamental limitation that, even under the assumption that an ideal distribution $\Xi$ was available, many robotics problems cannot be simulated with high-enough fidelity under practical computational constraints (e.g., folding a piece of cloth).
+
+A more fundamental limitation of RL for robotics is the lack of dense reward functions for complex tasks, the design of which is based on human expertise, ingenuity and trial-and-error. Sparse reward functions can be used to conclude whether a specific goal has been attained but can make learning more challenging. As a result, deploying RL directly on real-world robots at scale remains challenging.
+
+To use the growing number of openly available datasets and relatively inexpensive robots efficiently, RL should:
+1. be anchored in already-collected trajectories (limiting erratic and dangerous exploration), and
+2. train in the real-world directly (bypassing the issues with low-fidelity simulations).
+
+In such contexts, sample-efficient learning is also important, since training in the real-world is inherently time-bottlenecked.
+
+Off-policy algorithms like Soft Actor-Critic (SAC) tend to be more sample efficient than their on-policy counterparts due to the presence of a `replay buffer` used over the course of training. In addition to allowing re-use of past transitions $(s_t, a_t, r_t, s_{t+1})$, the replay buffer can also accommodate for the injection of previously collected data in the training process. 
+When paired with online human interventions, real-world RL agents have been shown to learn policies with near-perfect success rates on challenging manipulation tasks in 1-2 hours.
+
+### 3.2.1 Sample-efficient RL
+In an MDP, the optimal policy $\pi^*$ can be derived from its associated $Q$-function, $Q^*\equiv Q_{\pi^*}$, and in particular the optimal action(s), $\mu(s_t)$ can be selected maximizing the optimal $Q$-function over action space,
+$$
+\mu(s_t) = \max_{a_t\in\mathcal{A}}Q^*(s_t, a_t)
+$$
+The $Q^*$-function satisfies a recursive relationship (*Bellman equation*) based on the intuition:
+
+**Proposition:** If the optimal value $Q^*(s_{t+1}, a_{t+1})$ of the state $s_{t+1}$ was known for all possible actions $a_{t+1}$, then the optimal strategy is to select the action $a_{t+1}$ maximizing the expected value of $r_t+\gamma Q^*(s_{t+1}, a_{t+1})$
+$$
+Q^*(s_t, a_t)=\mathbb{E}_{s_{t+1}\sim\mathbb{P}(\cdot|s_t, a_t)}\left[r_t+\gamma\max_{a_{t+1}\in\mathcal{A}}Q^*(s_{t+1}, a_{t+1})|s_t, a_t\right]
+$$
+In turn, the optimal $Q$-function is guaranteed to be self-consistent by definition. Value-iteration methods exploit this relationship (and/or its state-value counterpart $V^*(s_t)$) by iteratively updating an initial estimate of $Q^*$, $Q_k$ using the Bellman equation as update rule ($Q$-learning):
+$$
+Q_{i+1}(s_t, a_t) \leftarrow \mathbb{E}_{s_{t+1}\sim\mathbb{P}(\cdot|s_t, a_t)}\left[r_t+\gamma\max_{a_{t+1}\in\mathcal{A}}Q_i(s_{t+1}, a_{t+1})|s_t, a_t\right], i = 0, 1, 2, ..., K
+$$
+
+We can then derive the (ideally, near-optimal) policy by explicitly maximizing the final estimate $Q_k\approx Q^*$ over the action space at each timestep. Under certain assumptions on the MDP, we can show $Q_K \rightarrow Q^*$ as $K \rightarrow \infty$.
+
+While effective in small-scale discrete problems, vanilla $Q$-learning is complicated to scale to large $\mathcal{S}\times\mathcal{A}$ problems in which storing $Q: \mathcal{S}\times\mathcal{A}\mapsto\mathbb{R}$ alone might be prohibitive. Also, vanilla $Q$-learning is not directly usable for continuous, unstructured state-action space MDPs. 
+
+Deep $Q$-learning (DQN) proposes learning $Q$-values using deep convolutional neural networks, thereby accommodating for large and even unstructured state spaces. DQN parametrizes the $Q$-function using a neural network with parameters $\theta$, updating the parameters by sequentially minimizing the expected squared temporal-difference error (TD-error, $\delta_i$):
+
+$$
+\mathcal{L}(\theta_i) = \mathbb{E}_{(s_t, a_t)\sim\chi(\bullet)}\left[(\underbrace{y_i - Q_{\theta_i}(s_t, a_t)}_{\delta_i})^2\right],
+$$
+$$
+y_i=\mathbb{E}_{s_{t+1}\sim\mathbb{P}(\cdot|s_t, a_t)}\left[r_t + \gamma\max_{a_t\in\mathcal{A}}Q_{\theta_{i-1}}(s_{t+1}, a_{t+1})\right]
+$$
+where $\chi$ represents a behavior distribution over state-action pairs. Crucially, $\chi$ can differ from the current policy, allowing the agent to reuse prior $(s_t, a_t, r_t, s_{t+1})$ transitions stored in a replay buffer $D$. These buffered transitions are then used to form the TD-target $y_i$, TD-error $\delta_i$, and loss via Monte-Carlo (MC) estimates.
+
+DQNs are effective in handling large, unstructured state spaces for discrete action-space problems. However, their application to continuous control problems is challenging. In the case of high-capacity function approximators such as neural networks, solving $\max_{a_t\in\mathcal{A}}Q_\theta(s_t,a_t)$ at each timestep is unfeasible due to:
+1. continuous nature of the action space ($\mathcal{A}\subset\mathbb{R}^n$ for some $n$) and
+2. impossibility to express the policy with a cheap (ideally, even closed-form) formulation, so that max $Q_\theta$ could be solved analytically.
+
+These can be tackled by using a deterministic function of the state $s_t$ as policy $\mu_\phi(s_t)=a_t$ parametrized by $\phi$. Thus, policies can be iteratively refined by updating $\phi$ along the direction:
+$$
+d_\phi=\mathbb{E}_{s_t\sim\mathbb{P}(\cdot)}\left[\nabla_\phi Q(s_t, a_t)|_{a_t=\mu_{\phi}(s_t)}\right] = \mathbb{E}_{s_t\sim\mathbb{P}(\cdot)}\left[\nabla_{a_t}Q(s_t, a_t)|_{a_t=\mu_\phi(s_t)}\cdot\nabla_\phi\mu(s_t)\right]
+$$
+
+This is provably the deterministic policy gradient (DPG) of the policy $\mu_\phi$ so that updates $\phi_{k+1}\leftarrow\phi_k+\alpha d_\phi$ are guaranteed to increase the (deterministic) cumulative discounted reward, $J(\mu_\phi)$. DPG has also been extended to the case of:
+1. high-dimensional unstructured observations and
+2. continuous action spaces, introducing Deep Deterministic Policy Gradient (DDPG), an important algorithm in RL and its applications to robotics.
+
+DDPG adopts a modified TD-target by maintaining a policy network used to select actions, giving:
+$$
+y_i=\mathbb{E}_{s_{t+1}\sim\mathbb{P}(\cdot|s_t, a_t)}\left[r_t+\gamma Q_{\theta_{i-1}}(s_{t+1}, \mu_\phi(s_{t+1}))\right]
+$$
+
+Similar to DQN, DDPG also employs the same replay buffer mechanism, reusing past  transitions over training for increased sample efficiency and estimating the loss function via MC estimates.
+
+Soft Actor-Critic (SAC) is a derivation of DDPG in the max-entropy (MaxEnt) RL framework, in which RL agents are tasked with maximizing the discounted cumulative reward, while acting as randomly as possible.
+MaxEnt RL has proven robust by encouraging diverse behaviors through entropy regularization. Specifically, it augments the RL objective $J(\pi)$ with policy entropy $\mathcal{H}(\pi(\cdot|s_t))$:
+$$
+J(\pi) = \sum_{t=0}^T\mathbb{E}_{(s_t, a_t)\sim \mathcal{X}}\left[r_t+\alpha\mathcal{H}(\pi(\cdot|s_t))\right]
+$$
+This objective results in the soft TD-target:
+$$
+y_i=\mathbb{E}_{s_{t+1}\sim\mathbb{P}(\cdot|s_t, a_t)}\left[r_t+\gamma\left(Q_{\theta_{i-1}}\left(s_{t+1}, a_{t+1}\right) - \alpha\log\pi_\phi(a_{t+1}|s_{t+1})\right)\right], a_{t+1}\sim\pi_\phi(\cdot|s_{t+1})
+$$
+Similar to DDPG, SAC also maintains an explicit policy, trained under the same MaxEnt framework for the maximization of the RL objective, updated using:
+$$
+\pi_{k+1}\leftarrow\arg\min_{\pi'\in\Pi}D_{KL}\left(\pi'(\cdot|s_t) \;\middle\|\; \frac{\exp(Q_{\pi_k}(s_t, \cdot))}{Z_{\pi_k}(s_t)}\right)
+$$
+This update rule optimizes the policy while projecting it on a set $\Pi$ of tractable distributions.
+
+<MaxEntTemperatureDemo />
+
+### 3.2.2 Sample-efficient, data-driven RL
+Sampling $(s_t, a_t, r_t, s_{t+1})$ from the replay buffer $D$ conveniently lets us approximate expectations for TD-target and TD-error through Monte-Carlo (MC) estimates. The replay buffer $D$ also proves useful in maintaining a history of previous transitions and using it for training, improving on sample efficiency. It also provides an entry-point to inject offline trajectories recorded by a human demonstrator into the training process.
+
+Reinforcement Learning with Prior Data (RLPD) is an Offline-to-Online RL algorithm leveraging prior data to effectively accelerate the training of a SAC agent. Unlike prior works on Offline-to-Online RL, RLPD avoids any pre-training and instead only uses the available offline data $D_{\text{offline}}$ to improve online learning from scratch. During each training step, transitions from both the offline and online replay buffers are sampled in equal proportions and used in the underlying SAC routine. Together with other implementation details (using LayerNorm to prevent value overestimation and ensemble techniques to form the TD-target), RLPD is an effective approach to use $D_\text{offline}$ for Offline-to-Online RL.
+
+### 3.2.3 Sample-efficient, data-driven, real-world RL
+The effectiveness of real-world RL training is still limited by the need to design task-specific reward functions. Furthermore, even assuming access to a well-defined reward function, typical robotics pipelines rely on augmenting proprioceptive inputs with camera streams and thus even well-defined rewards would need to be defined starting from unstructured observation. SERL \cite{luo2024serl} introduces a suite of tools streamlining training of reward classifiers $c$, as well as jointly learning forward-backward controllers to speed up real-world RL.
+
+Reward classifiers are useful when a precise reward is hard to specify or requires heavy shaping: instead of hand-crafting $r_t$, we can learn a classifier directly from labeled success ($e^+$) and failure ($e^-$) states via $r(s) = \log c(e^+\mid s)$. \cite{luo2024serl} also show the benefits of learning separate forward and backward policies - the former executes the task while the latter resets the environment from terminal states, enabling reset-free episodic training.
+
+\cite{luo2024serl} also introduce a modified state and action space, expressing proprioceptive configurations $q$ and actions $\dot{q}$ in the frame of the end-effector pose at $t=0$. Randomizing the initial pose of the end-effector ($s_0$) achieved a similar result to that of manually randomizing the environment at every timestep, but with the benefit of maintaining the environment in the same condition across multiple training episodes, achieving higher scalability.
+
+Human-in-the-loop, Sample Efficient Robot Reinforcement Learning (HIL-SERL) augments offline-to-online RL with targeted human corrections during training and employs prior data to:
+1. train a reward classifier and
+2. bootstrap RL training on expert trajectories.
+
+While offline demonstrations provide the initial dataset seeding learning and constraining early exploration, interactive, online corrections allow a human supervisor to intervene on failure modes and supply targeted interventions.
+**Note:** Human intervention data is stored in both the offline and online replay buffers, differently from the autonomous transitions generated at training time and stored in the online buffer only.
+
+In turn, given an intervention timestep $k\in(0, T)$, length-$K$ human intervention data $\{s_k^\text{human}, a_k^\text{human}, r_k^\text{human}, s_{k+1}^\text{human}\}_{k=1}^K$ is more likely to be sampled than the data generated online during training, providing stronger supervision to the agent while still allowing for autonomous learning. Empirically, HIL-SERL attains near-perfect success rates on diverse manipulation tasks within 1-2 hours of training, underscoring how offline datasets with online RL can improve stability and data efficiency and even allow real-world RL training.
+
+<Figure number="3.2" caption="HIL-SERL builds incrementally on prior algorithms: SAC provides the entropy-regularised learner; RLPD adds LayerNorm, double Q-learning and 50/50 sampling of offline and online data; SERL adds a learned reward classifier, reset-free and parallel training; HIL-SERL adds human interventions written to both buffers." >
+  <AlgorithmStack />
+</Figure>
+
+<HilSerlToyDemo />
+
+
+### 3.2.4 Code Example: Real-World RL
+<Figure number="3.3" caption="HIL-SERL architecture. The actor runs a frozen policy and a reward classifier and streams transitions to the learner; the learner trains on batches drawn half from the online and half from the offline buffer and sends updated parameters back." >
+  <HilSerlArchitecture />
+</Figure>
+
+At a high-level, HIL-SERL splits training into two communicating processes:
+- `Actor`: runs a frozen policy network to step the environment, scores transitions with a learned reward classifier (trained offline on demonstrations), and streams $(s_t, a_t, r_t, s_{t+1})$ tuples - plus any human interventions - to the learner.
+- `Learner`: optimizes the policy parameters $\theta$ on batches sampled $50/50$ from the online and offline replay buffers, periodically pushing updated weights back to the actor.
+
+First, we fine-tune a ResNet-18 binary classifier on `LeRobotDataset` frames to predict rewards from camera observations and push it to the Hub.
+#### Code 1: Training a reward classifier
+```python
+import torch
+
+from lerobot.datasets.lerobot_dataset import LeRobotDataset
+from lerobot.policies.factory import make_policy, make_pre_post_processors
+from lerobot.policies.sac.reward_model.configuration_classifier import RewardClassifierConfig
+
+device = "cuda" # Device to use for training
+
+repoId = "lerobot/example_hil_serl_dataset"
+dataset = LeRobotDataset(repoId) # Loading dataset to use for training
+
+# Configure the policy to extract features from the image frames
+cameraKeys = dataset.meta.camera_keys
+
+config = RewardClassifierConfig(
+  num_cameras = len(cameraKeys),
+  device = device,
+  model_name = "microsoft/resnet-18", # Backbone model to extract features from image frames
+)
+
+# Making the policy, preprocessor and optimizer
+policy = make_policy(config, ds_meta = dataset.meta)
+optimizer = config.get_optimizer_preset().build(policy.parameters())
+preprocessor, _ = make_pre_post_processors(
+  policy_cfg = config,
+  dataset_stats = dataset.meta.stats
+)
+
+# repo id for the reward classifier
+classifierId = "lerobot/reward_classifier_hil_serl_example"
+
+dataloader = torch.utils.data.DataLoader(dataset, batch_size = 16, shuffle = True)
+
+numEpochs = 5
+for epoch in range(numEpochs):
+  totalLoss, totalAcc = 0, 0
+  for batch in dataloader:
+    batch = preprocessor(batch)
+
+    loss, outputDict = policy.forward(batch) # Forward pass
+
+    optimizer.zero_grad()
+    loss.backward()
+    optimizer.step()
+
+    totalLoss += loss.item()
+    totalAcc += outputDict['accuracy']
+  
+  avgLoss = totalLoss / len(dataloader)
+  avgAcc = totalAcc / len(dataloader)
+
+  print(
+    f"Epoch {epoch + 1}/{numEpochs}, Loss: {avgLoss:.4f}, Accuracy: {avgAcc:.2f}%"
+  )
+
+print("Training finished!")
+
+policy.push_to_hub(classifierId) # Save the trained policy
+```
+
+The actor process runs the environment loop with the frozen policy and reward classifier, pushing transitions (tagged with `is_intervention` when a human takes over) to `transitionsQueue` while pulling new weights from `parametersQueue`.
+#### Code 2: Defining the Actor
+```python
+import multiprocessing as mp
+from queue import Empty
+
+import torch
+from pathlib import Path
+
+from lerobot.envs.config import HILSerlRobotEnvConfig
+from lerobot.policies.sac.modeling_sac import SACPolicy
+from lerobot.policies.sac.reward_model.modeling_classifier import Classifier
+from lerobot.rl.gym_manipulator import make_robot_env
+from lerobot.teleoperators.utils import TeleopEvents
+
+MAX_EPISODES = 5
+MAX_STEPS_PER_EPISODE = 20
+
+def makePolicyObs(obs, device: torch.device = "cpu"):
+  return {
+    "observation.state": torch.from_numpy(obs["agent_pos"]).float().unsqueeze(0).to(device),
+    **{
+      f"observation.image.{k}":
+        torch.from_numpy(obs["pixels"][k]).float().unsqueeze(0).to(device)
+      for k in obs['pixels']
+    },
+  }
+
+def runActor(
+  transitionsQueue: mp.Queue,
+  parametersQueue: mp.Queue,
+  shutdownEvent: mp.Event,
+  policyActor: SACPolicy,
+  rewardClassifier: Classifier,
+  envCfg: HILSerlRobotEnvConfig,
+  outputDirectory: Path | None = None,
+  device: torch.device = "cuda",
+):
+  """
+  The actor process - interacts with environment and collects data
+  The policy is frozen and only the parameters are updated, popping the most recent ones 
+  from a queue
+  """
+  policyActor.eval()
+  policyActor.to(device)
+
+  rewardClassifier.eval()
+  rewardClassifier.to(device)
+
+  # Creating robot environment inside the actor process
+  env, teleopDevice = make_robot_env(envCfg)
+
+  try:
+    for episode in range(MAX_EPISODES):
+      if shutdownEvent.is_set():
+        break
+
+      obs, _info = env.reset()
+      episodeReward, step, episodeTransitions = 0.0, 0, []
+
+      print(f"[ACTOR] Starting episode {episode + 1}")
+
+      while step < MAX_STEPS_PER_EPISODE and not shutdownEvent.is_set():
+        try:
+          newParams = parametersQueue.get_nowait()
+          policyActor.load_state_dict(newParams)
+          print("[ACTOR] Updated policy parameters from learner")
+
+        except Empty: 
+          # No new updated parameters available from learner, waiting
+          pass
+
+        # Get action from policy
+        policyObs = makePolicyObs(obs, device = device)
+        # Predicts a single action, not a chunk of actions
+        actionTensor = policyActor.select_action(policyObs)
+        action = actionTensor.squeeze(0).cpu().numpy()
+
+        # Step environment
+        nextObs, _envReward, terminated, truncated, _info = env.step(action)
+        done = terminated or truncated
+
+        # Predict reward
+        policyNextObs = makePolicyObs(nextObs, device = device)
+        reward = rewardClassifier.predictReward(policyNextObs)
+
+        if reward >= 1.0: # Success, halt episode
+          if not done:
+            terminated = True
+            done = True
+        
+        # In HIL-SERL, human interventions come from the teleop device
+        isIntervention = False
+        if hasattr(teleopDevice, "get_teleop_events"):
+          # Real interventions detection from teleop device
+          teleopEvents = teleopDevice.get_teleop_events()
+          isIntervention = teleopEvents.get(TeleopEvents.IS_INTERVENTION, False)
+
+        # Store transition with intervention metadata
+        transition = {
+          "state": policyObs,
+          "action": action,
+          "reward": float(reward) if hasattr(reward, "item") else reward,
+          "next_state": policyNextObs,
+          "done": done,
+          "truncated": truncated,
+          "complementary_info": {
+            "is_intervention": isIntervention,
+          },
+        }
+
+        episodeTransitions.append(transition)
+        episodeReward += reward
+        step += 1
+
+        obs = nextObs
+
+        if done: 
+          break
+
+      # Send episode transitions to learner
+      transitionsQueue.put_nowait(episodeTransitions)
+
+  except KeyboardInterrupt:
+    print("[ACTOR] Interrupted by user")
+  finally:
+    # Clean up
+    if hasattr(env, "robot") and env.robot.is_connected:
+      env.robot.disconnect()
+    if teleopDevice and hasattr(teleopDevice, "disconnect"):
+      teleopDevice.disconnect()
+    if outputDirectory is not None:
+      policyActor.save_pretrained(outputDirectory)
+      print(f"[ACTOR] Latest actor policy saved at: {outputDirectory}")
+
+    print("[ACTOR] Actor process finished")
+```
+
+The learner process consumes transitions - routing autonomous steps to `onlineBuffer` and human interventions to both buffers - then updates SAC on balanced $50/50$ batches and broadcasts updated weights.
+#### Code 3: Defining the Learner
+```python
+import multiprocessing as mp
+from queue import Empty, Full
+
+import torch
+
+from lerobot.policies.sac.modeling_sac import SACPolicy
+from lerobot.rl.buffer import ReplayBuffer
+
+LOG_EVERY = 10
+SEND_EVERY = 10
+
+def runLearner(
+  transitionsQueue: mp.Queue,
+  parametersQueue: mp.Queue,
+  shutdownEvent: mp.Event,
+  policyLearner: SACPolicy,
+  onlineBuffer: ReplayBuffer,
+  offlineBuffer: ReplayBuffer,
+  lr: float = 3e-4,
+  batchSize: int = 32,
+  device: torch.device = "cuda",
+):
+  """
+  The learner process - trains SAC policy on transitions streamed from the actor,
+  updating parameters for the actor to adopt
+  """
+  policyLearner.train()
+  policyLearner.to(device)
+
+  optimizer = torch.optim.Adam(policyLearner.parameters(), lr = lr)
+
+  print(f"[LEARNER] Online buffer capacity: {onlineBuffer.capacity}")
+  print(f"[LEARNER] Offline buffer capacity: {offlineBuffer.capacity}")
+
+  trainingStep = 0
+
+  while not shutdownEvent.is_set():
+    # Retrieve incoming transitions from the actor process
+    try:
+      transitions = transitionsQueue.get(timeout = 0.1)
+      for transition in transitions:
+        # HIL-SERL: Add ALL transitions to online buffer
+        onlineBuffer.add(**transition)
+
+        # HIL-SERL: Add ONLY human intervention transitions to offline buffer
+        isIntervention = \
+          transition.get("complementary_info", {}).get("is_intervention", False)
+        if isIntervention:
+          offlineBuffer.add(**transition)
+          print(
+            f"[LEARNER] Human intervention detected!"
+            f"Added to offline buffer (now {len(offlineBuffer)} transitions)"
+          )
+    except Empty:
+      # No transitions available, continue
+      pass
+
+    # Train if data is enough
+    if len(onlineBuffer) >= policyLearner.config.online_step_before_learning:
+      # Sample from online buffer (autonomous + human data)
+      onlineBatch = onlineBuffer.sample(batchSize // 2)
+
+      # Sample from offline buffer (human demonstrations only)
+      offlineBatch = offlineBuffer.sample(batchSize // 2)
+
+      # Combine batches - key mechanism of HIL-SERL
+      batch = {}
+      for key in onlineBatch.keys():
+        if key in offlineBatch:
+          batch[key] = torch.cat([onlineBatch[key], offlineBatch[key]], dim = 0)
+        else:
+          batch[key] = onlineBatch[key]
+      
+      loss, _ = policyLearner.forward(batch)
+
+      optimizer.zero_grad()
+      loss.backward()
+      optimizer.step()
+      trainingStep += 1
+
+      if trainingStep % LOG_EVERY == 0:
+        print(
+          f"[LEARNER] Training step {trainingStep}, Loss: {loss.item():.4f}, "
+          f"Buffers: Online={len(onlineBuffer)}, Offline={len(offlineBuffer)}"
+        )
+      
+      # Send updated parameters to actor every 10 training steps
+      if trainingStep % SEND_EVERY == 0:
+        try:
+          stateDict = {k: v.cpu() for k, v in policyLearner.state_dict().items()}
+          parametersQueue.put_nowait(stateDict)
+        except Full:
+          # Missing write due to queue not being consumed (should be rare)
+          pass
+  print("[LEARNER] Learner process finished")
+```
+
+Finally, the launcher wires up the robot environment, SAC policy, replay buffers and multiprocessing queues to run the actor (CPU) and learner (GPU) in parallel.
+#### Code 4: Using HIL-SERL
+```python
+import multiprocessing as mp
+import signal
+from typing import Callable
+from pathlib import Path
+
+from lerobot.datasets.lerobot_dataset import LeRobotDataset
+from lerobot.datasets.utils import hw_to_dataset_features
+from lerobot.envs.configs import HILSerlProcessorConfig, HILSerlRobotEnvConfig
+from lerobot.policies.sac.configuration_sac import SACConfig
+from lerobot.policies.sac.modeling_sac import SACPolicy
+from lerobot.policies.sac.reward_model.modeling_classifier import Classifier
+from lerobot.rl.buffer import ReplayBuffer
+from lerobot.rl.gym_manipulator import make_robot_env
+from lerobot.robots.so100_follower import SO100FollowerConfig
+from lerobot.teleoperators.so100_leader import SO100LeaderConfig
+
+runLearner: Callable = ... # use/modify the functions defined earlier
+runActor: Callable = ...
+
+# Primary functions - coordinates actor and learner processes
+
+device = "cuda"
+outputDirectory = Path("outputs/robotLearningTutorial/hil_serl")
+outputDirectory.mkdir(parents = True, exist_ok = True)
+
+# Ports using lerobot-find-port
+followerPort, leaderPort = ...
+
+# A pretrained model (to be used in-distribution!)
+rewardClassifierId = "lerobot/reward_classifier_hil_serl_example"
+rewardClassifier = Classifier.from_pretrained(rewardClassifierId)
+
+rewardClassifier.to(device)
+rewardClassifier.eval()
+
+MAX_EPISODES, MAX_STEPS_PER_EPISODE = 5, 20
+
+# Robot and environment configurations
+robotCfg = SO100FollowerConfig(port = followerPort, id = followerId)
+teleopCfg = SO100LeaderConfig(port = leaderPort, id = leaderId)
+processorCfg = HILSerlProcessorConfig(control_mode = "leader")
+
+envCfg = HILSerlRobotEnvConfig(robot = robotCfg, teleop = teleopCfg, processor = processorCfg)
+
+# Create robot environment
+env, teleopDevice = make_robot_env(envCfg)
+
+obsFeatures = hw_to_dataset_features(env.robot.observation_features, "observation")
+actionFeatures = hw_to_dataset_features(env.robot.action_features, "action")
+
+# Create SAC Policy for action selection
+policyCfg = SACConfig(
+  device = device,
+  input_features = obsFeatures,
+  outputFeatures = actionFeatures
+)
+
+policyActor = SACPolicy(policyCfg)
+policyLearner = SACPolicy(policyCfg)
+
+demonstrationsRepoId = "lerobot/example_hil_serl_dataset"
+offlineDataset = LeRobotDataset(repo_id = demonstrationsRepoId)
+
+# Online buffer: initialized from scratch
+onlineReplayBuffer = ReplayBuffer(device = device, state_keys = list(obsFeatures.keys()))
+offlineReplayBuffer = ReplayBuffer(
+  lerobot_dataset = offlineDataset,
+  device = device,
+  state_keys = list(obsFeatures.keys())
+)
+
+# Create communication channels between learner and actor processes
+transitionsQueue = mp.Queue(maxsize = 10)
+parametersQueue = mp.Queue(maxsize = 2)
+shutdownEvent = mp.Event()
+
+# Signal handler for graceful shutdown
+def signalHandler(sig):
+  print(f"\nSignal {sig} received, shutting down...")
+  shutdownEvent.set()
+
+signal.signal(signal.SIGINT, signalHandler)
+signal.signal(signal.SIGTERM, signalHandler)
+
+# Create processes
+learnerProcess = mp.Process(
+  target = runLearner,
+  args = (
+    transitionsQueue,
+    parametersQueue,
+    shutdownEvent,
+    policyLearner,
+    onlineReplayBuffer,
+    offlineReplayBuffer,
+  ),
+  kwargs = {"device": device},
+)
+
+actorProcess = mp.Process(
+  target = runActor,
+  args = (
+    transitionsQueue,
+    parametersQueue,
+    shutdownEvent,
+    policyActor,
+    rewardClassifier,
+    envCfg,
+    outputDirectory,
+  ),
+  kwargs = {"device": "cpu"}, # actor is frozen, can run on CPU or accelerate for inference
+)
+
+learnerProcess.start()
+actorProcess.start()
+
+try:
+  # Wait for actor to finish (it controls the episode loop)
+  actorProcess.join()
+  shutdownEvent.set()
+  learnerProcess.join(timeout = 10)
+except KeyboardInterrupt:
+  print("Main process interrupted")
+  shutdownEvent.set()
+  actorProcess.join(timeout = 5)
+  learnerProcess.join(timeout = 10)
+finally:
+  if learnerProcess.is_alive():
+    learnerProcess.terminate()
+  if actorProcess.is_alive():
+    actorProcess.terminate()
+```
+
+## 3.3 Limitations: Simulators & Reward Design
+Training RL agents for real-world tasks still suffers from the following limitations:
+- In instances where real-world training experience is prohibitively expensive to gather, in-simulation training is often the only viable option. However, high-fidelity simulators for real-world problems can be difficult to build and maintain, especially for contact-rich manipulation and tasks involving deformable or soft materials.
+- Reward design is a fundamental source of brittleness in real-world RL pipelines. While shaping dense rewards is often necessary to guide exploration in long-horizon tasks, the process is error-prone and heavily reliant on human expertise and intuition. Poorly tuned terms can lead to specification gaming or convergence to local optima, making reward shaping a critical challenge for applying RL in practice. Sparse rewards that only signal successful trajectories can avoid these pitfalls but usually result in much slower learning due to reduced supervision.
+
+<RewardShapingDemo />
+
+Advances in learning to act from potentially large corpora of human demonstrations via Behavioral Cloning (BC) address these concerns. Although suffering from an inherent suboptimality - imitation learning can at most match the performance level of the demonstrator - learning to reproduce expert demonstrations via BC has proven increasingly competitive and practical, bypassing the need for simulated environments and hard-to-define reward functions.
+
+In [Part 4](/reading/robot-learning/04-robot-imitation-learning), we turn to **Imitation Learning** and see how policies can be trained directly from demonstrations without simulators or hand-crafted rewards.

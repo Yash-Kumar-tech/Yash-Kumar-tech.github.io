@@ -33,7 +33,7 @@ const radiusEnd = polar(A, R, 215);
   <!-- ================= (a) ================= -->
   <circle class="dg-region" cx={A.x} cy={A.y} r={R}></circle>
   <line class="dg-line-muted dg-thin" x1={A.x} y1={A.y} x2={radiusEnd.x} y2={radiusEnd.y} marker-end={`url(#${uid}-arrow-muted)`}></line>
-  <text class="dg-t dg-t-muted dg-math" x={A.x - 52} y={A.y + 64} text-anchor="middle" style="font-size:15px">2l</text>
+  <text class="dg-t dg-t-muted dg-math" x={A.x - 52} y={A.y + 64} text-anchor="middle" style="font-size:17px">2l</text>
   <PlanarArm uid={uid} x={A.x} y={A.y} l={l} t1={55} t2={-60} frames arcs rotation />
   <text class="dg-t dg-t-sm dg-t-muted" x="150" y="372" text-anchor="middle"><Rich text="q ∈ [−π, π]²  ·  p(q) ∈ disk of radius 2l" /></text>
 
@@ -43,7 +43,7 @@ const radiusEnd = polar(A, R, 215);
   <!-- table -->
   <rect fill={`url(#${uid}-hatch)`} x={B.x - 130} y={B.y} width="260" height="26" opacity="0.7"></rect>
   <line class="dg-line" x1={B.x - 130} y1={B.y} x2={B.x + 130} y2={B.y}></line>
-  <text class="dg-t dg-t-sm dg-t-muted dg-mono" style="font-size:10.5px" x={B.x - 130} y={B.y + 41} text-anchor="start">table  (y = 0)</text>
+  <text class="dg-t dg-t-sm dg-t-muted dg-mono" style="font-size:13px" x={B.x - 130} y={B.y + 41} text-anchor="start">table  (y = 0)</text>
   <!-- forbidden forearm (would penetrate the table) -->
   <PlanarArm uid={uid} x={B.x} y={B.y} l={l} t1={25} t2={-60} ghost />
   <PlanarArm uid={uid} x={B.x} y={B.y} l={l} t1={25} t2={-30} frames arcs foot={false} />
@@ -71,5 +71,5 @@ const radiusEnd = polar(A, R, 215);
   <PlanarArm uid={uid} x={C.x} y={C.y} l={l} t1={ghostC.t1} t2={ghostC.t2} ghost />
   <!-- admissible configuration -->
   <PlanarArm uid={uid} x={C.x} y={C.y} l={l} t1={110} t2={-70} arcs />
-  <text class="dg-t dg-t-sm dg-t-muted" x="750" y="372" text-anchor="middle"><Rich text="obstacle removes q from 𝒬 → smaller feasible set" /></text>
+  <text class="dg-t dg-t-sm dg-t-muted" x="750" y="372" text-anchor="middle"><Rich text="obstacle shrinks the feasible set" /></text>
 </svg>

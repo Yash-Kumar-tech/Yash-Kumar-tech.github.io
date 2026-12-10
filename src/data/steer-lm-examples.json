@@ -1,0 +1,47 @@
+[
+  {
+    "name": "coastal_box",
+    "prompt": "In the quiet coastal town, she opened the old wooden box and found",
+    "handle": "coastal",
+    "span": [
+      3,
+      4
+    ],
+    "outputs": {
+      "-3.5": " a bottle of brandy.\nShe knew that there was only one bottle left in the trunk but she had not taken any action to save it. She was still very hungry and she decided to have another drink before going to bed.\nThe next morning, she sat at the window watching the wind",
+      "0.0": " a pair of scissors. She quickly grabbed them from the shelf beside her bed and began to cut the paper into tiny squares.\n\n“I’m not sure what I want,” she said softly, “but I can make something!”\n\nShe started cutting again. Her fingers were so smooth",
+      "2.5": " a piece of wood with a handle that needed to be secured. She was going to use the wood for her house's chimney and then get it fixed up in order to make it more fireproof (which is what she thought). She did not know how to do this at first but learned quickly!",
+      "4.5": " a good environment for development of urban land area. There are three types of trees that can be seen in this location - trees that have no roots or branches and only leaves on their stems; trees with some trunks but not many branches.\nThe other two types of tree are deciduous trees which do not"
+    }
+  },
+  {
+    "name": "lighthouse_winter",
+    "prompt": "The lighthouse keeper checked the barometer as the winter storm rolled in over",
+    "handle": "winter",
+    "span": [
+      9,
+      10
+    ],
+    "outputs": {
+      "-3.5": " the water.\n“It’s too high to risk any more lives,” he said, “but we will do our best.”\nHe turned his back and walked away from the ship. As she slowly drifted down the river into the bay, he was grateful that it would be safe to do",
+      "0.0": " the hills.\nShe was 30 years old, she said with a grim smile on her face. “There is no danger,” she told him, looking at the clock and listening to the sound of the wind howling through the trees outside. “I don’t think we should even",
+      "2.5": " the town.\nThere was no sign of the passing days; but, still, the cold had been biting hard at the time.\nIn the morning the light from the lighthouse reflected on the white walls and windows made the night a bright blue-green.\nThe moon looked like it could hold",
+      "4.5": " 30 days from 25 hours, 19. The average temperature of 7 degrees Celsius to 68 degrees Fahrenheit (4-degrees centigrade) and a high of around 8 degrees Celsius (or about 4 or 5.2 °C), with more"
+    }
+  },
+  {
+    "name": "rain_alley",
+    "prompt": "At dawn, the baker stepped out into the rain-slicked alley behind the",
+    "handle": "rain",
+    "span": [
+      9,
+      10
+    ],
+    "outputs": {
+      "-3.5": " house. He was standing on the threshold of a narrow courtyard, and his face was as black as the sun. \"What's going to happen?\" he asked, in a low voice that sounded like an angry whisper.\n\"The people are coming,\" the baker said with obvious satisfaction. The room",
+      "0.0": " house. He was just a short way from the entrance to the kitchen, and he had only his hat on as he entered. The wind howled through the railing of the alley and blew him away.\n\"You're an idiot!\" he growled angrily. \"Why don",
+      "2.5": " house. He was wet and tired, but he could not stay there long. The door of the house had been smashed by the rainstorm, and the man who lived in the room next to the one that had fallen down got up from his seat and ran toward the street where he saw the",
+      "4.5": " bakery on the street of the place and looked at her head for a long time. He thought to himself: The city is too large and so many people live there. So he was not afraid about his own life. He did not go outside and walk around the town because of fear of the house"
+    }
+  }
+]

@@ -1,0 +1,114 @@
+---
+/** Figure 3.3 — HIL-SERL actor / learner architecture. */
+import DiagramDefs from './DiagramDefs.astro';
+import Cylinder from './Cylinder.astro';
+import Rich from './Rich.astro';
+const uid = 'hil';
+const ar = (t: string) => `url(#${uid}-arrow-${t})`;
+---
+<svg class="dg" viewBox="0 0 1000 470" role="img" aria-label="HIL-SERL architecture: an actor process with a frozen policy interacts with the environment and a reward classifier, sending transitions through a queue to a learner process that samples half its batch from an online buffer and half from an offline buffer, trains the policy, and returns parameters through a second queue" xmlns="http://www.w3.org/2000/svg">
+  <title>HIL-SERL actor and learner architecture</title>
+  <DiagramDefs uid={uid} />
+
+  <text class="dg-t dg-t-title" x="500" y="24" text-anchor="middle" style="font-size:18px">HIL-SERL</text>
+  <line class="dg-line-muted dg-dash dg-thin" x1="500" y1="38" x2="500" y2="462"></line>
+  <text class="dg-t dg-t-muted dg-mono" style="font-size:15px" x="250" y="54" text-anchor="middle">run_actor</text>
+  <text class="dg-t dg-t-muted dg-mono" style="font-size:15px" x="750" y="54" text-anchor="middle">run_learner</text>
+
+  <!-- ================= ACTOR ================= -->
+  <!-- human + environment -->
+  <rect class="dg-node-amber" x="30" y="76" width="140" height="30" rx="6"></rect>
+  <text class="dg-t dg-t-sm" x="100" y="95" text-anchor="middle">Human Interventions</text>
+  <line class="dg-line-amber dg-dash" x1="100" y1="108" x2="100" y2="148" marker-start={ar('amber')} marker-end={ar('amber')}></line>
+
+  <rect class="dg-node" x="30" y="150" width="140" height="96" rx="8"></rect>
+  <!-- tiny arm graphic -->
+  <g>
+    <line class="dg-link" x1="62" y1="206" x2="92" y2="172" style="stroke-width:3.5"></line>
+    <line class="dg-link" x1="92" y1="172" x2="132" y2="184" style="stroke-width:3.5"></line>
+    <circle class="dg-joint" cx="62" cy="206" r="5"></circle>
+    <circle class="dg-joint" cx="92" cy="172" r="5"></circle>
+    <circle class="dg-ee" cx="132" cy="184" r="4"></circle>
+    <line class="dg-line-muted" x1="46" y1="212" x2="82" y2="212"></line>
+  </g>
+  <text class="dg-t dg-t-sm" x="100" y="238" text-anchor="middle">Environment</text>
+
+  <!-- state out -->
+  <line class="dg-line" x1="170" y1="198" x2="205" y2="198"></line>
+  <circle class="dg-fill-ink" cx="205" cy="198" r="3"></circle>
+  <text class="dg-t dg-math" style="font-size:17px" x="188" y="190" text-anchor="middle">s<tspan font-size="11" dy="4">t</tspan></text>
+  <!-- s_t -> tuple -->
+  <polyline class="dg-line" points="205,198 205,138 230,138" marker-end={ar('ink')}></polyline>
+  <!-- s_t -> classifier, policy -->
+  <polyline class="dg-line" points="205,198 205,236 254,236" marker-end={ar('ink')}></polyline>
+  <polyline class="dg-line" points="205,236 205,344 256,344" marker-end={ar('ink')}></polyline>
+  <!-- s_{t+1} (dashed) -> tuple -->
+  <polyline class="dg-line dg-dash" points="170,168 190,168 190,122 230,122" marker-end={ar('ink')}></polyline>
+  <text class="dg-t dg-math" style="font-size:16px" x="186" y="142" text-anchor="end"><Rich text="s_{t+1}" /></text>
+
+  <!-- tuple -->
+  <rect class="dg-node" x="232" y="106" width="180" height="44" rx="8"></rect>
+  <text class="dg-t dg-math" style="font-size:17px" x="322" y="133" text-anchor="middle"><Rich text="{s_t, a_t, r_t, s_{t+1}}" /></text>
+  <line class="dg-line" x1="412" y1="128" x2="440" y2="128" marker-end={ar('ink')}></line>
+
+  <!-- reward classifier (inverted trapezoid) -->
+  <polygon class="dg-node" points="250,214 350,214 328,258 272,258"></polygon>
+  <text class="dg-t dg-t-sm" x="300" y="233" text-anchor="middle">Reward</text>
+  <text class="dg-t dg-t-sm" x="300" y="248" text-anchor="middle">Classifier</text>
+  <polyline class="dg-line" points="342,236 368,236 368,152" marker-end={ar('ink')}></polyline>
+  <text class="dg-t dg-math" style="font-size:17px" x="376" y="205"><Rich text="r_t" /></text>
+
+  <!-- actor policy (trapezoid, frozen) -->
+  <polygon class="dg-node-accent" points="272,322 328,322 352,366 248,366"></polygon>
+  <text class="dg-t dg-t-accent dg-math" style="font-size:22px" x="300" y="351" text-anchor="middle">π</text>
+  <text class="dg-t dg-t-sm" x="292" y="388" text-anchor="end">Actor Policy</text>
+  <!-- snowflake: frozen weights -->
+  <g stroke="var(--dg-accent)" stroke-width="1.6" stroke-linecap="round" transform="translate(312 384)">
+    <line x1="-6" y1="0" x2="6" y2="0"></line><line x1="-3" y1="-5.2" x2="3" y2="5.2"></line><line x1="3" y1="-5.2" x2="-3" y2="5.2"></line>
+  </g>
+  <!-- a_t -> tuple -->
+  <polyline class="dg-line" points="346,332 400,332 400,152" marker-end={ar('ink')}></polyline>
+  <text class="dg-t dg-math" style="font-size:17px" x="408" y="260"><Rich text="a_t" /></text>
+  <!-- a_t -> environment -->
+  <polyline class="dg-line" points="300,366 300,436 100,436 100,248" marker-end={ar('ink')}></polyline>
+  <text class="dg-t dg-math" style="font-size:17px" x="200" y="428" text-anchor="middle"><Rich text="a_t" /></text>
+
+  <!-- ================= CENTER QUEUES ================= -->
+  <Cylinder x={440} y={100} w={120} h={56} label={'Transitions\nQueue'} />
+  <Cylinder x={440} y={372} w={120} h={56} label={'Parameters\nQueue'} />
+  <!-- θ: params queue -> actor policy -->
+  <polyline class="dg-line-accent" points="440,400 420,400 420,356 354,356" marker-end={ar('accent')}></polyline>
+  <text class="dg-t dg-t-accent dg-math" style="font-size:17px" x="414" y="420" text-anchor="end">Update θ</text>
+
+  <!-- ================= LEARNER ================= -->
+  <!-- queue -> buffers -->
+  <polyline class="dg-line" points="560,128 660,128 660,174" marker-end={ar('ink')}></polyline>
+  <circle class="dg-fill-ink" cx="660" cy="128" r="3"></circle>
+  <polyline class="dg-line" points="660,128 800,128 800,174" marker-end={ar('ink')}></polyline>
+
+  <rect class="dg-node-amber" x="790" y="68" width="140" height="30" rx="6"></rect>
+  <text class="dg-t dg-t-sm" x="860" y="87" text-anchor="middle">Human Interventions</text>
+  <line class="dg-line-amber" x1="860" y1="98" x2="860" y2="174" marker-end={ar('amber')}></line>
+
+  <Cylinder x={590} y={176} w={140} h={64} label={'Online Buffer'} />
+  <Cylinder x={790} y={176} w={140} h={64} tone="muted" label={'Offline Buffer'} />
+
+  <!-- b/2 each -> batch -->
+  <polyline class="dg-line" points="660,240 660,298 686,298" marker-end={ar('ink')}></polyline>
+  <polyline class="dg-line" points="860,240 860,298 834,298" marker-end={ar('ink')}></polyline>
+  <text class="dg-t dg-math" style="font-size:17px" x="650" y="270" text-anchor="end">b/2</text>
+  <text class="dg-t dg-math" style="font-size:17px" x="870" y="270">b/2</text>
+  <rect class="dg-node" x="688" y="282" width="144" height="32" rx="6"></rect>
+  <text class="dg-t dg-t-sm" x="760" y="303" text-anchor="middle"><tspan class="dg-math" font-size="14">batch of size b</tspan></text>
+  <line class="dg-line" x1="760" y1="314" x2="760" y2="350" marker-end={ar('ink')}></line>
+
+  <!-- learner policy (trapezoid, training) -->
+  <polygon class="dg-node-accent" points="696,350 824,350 802,398 718,398"></polygon>
+  <text class="dg-t dg-t-accent dg-math" style="font-size:22px" x="760" y="383" text-anchor="middle">π</text>
+  <text class="dg-t dg-t-sm" x="760" y="418" text-anchor="middle">Learner Policy</text>
+  <!-- flame: actively trained -->
+  <path class="dg-node-amber" transform="translate(840 376) scale(1.4)" d="M0,-9 C4,-4 7,0 5,5 C3,9 -3,9 -5,5 C-7,1 -2,-3 0,-9 Z"></path>
+  <!-- weights -> parameters queue -->
+  <polyline class="dg-line-accent" points="710,380 632,380 632,400 562,400" marker-end={ar('accent')}></polyline>
+  <text class="dg-t dg-t-accent dg-math" style="font-size:17px" x="634" y="372">θ</text>
+</svg>

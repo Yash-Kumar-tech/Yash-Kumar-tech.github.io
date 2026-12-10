@@ -1,0 +1,24 @@
+---
+/** Figure 3.1 — agent–environment interaction loop of an MDP. */
+import FlowDiagram from './FlowDiagram.astro';
+
+const nodes = [
+  { id: 'agent', x: 340, y: 62, w: 220, h: 62, label: 'Agent', sub: 'policy π(a_t | s_t)', tone: 'accent' },
+  { id: 'env', x: 340, y: 232, w: 220, h: 62, label: 'Environment', sub: 'dynamics D(s_t, a_t, s_{t+1})' },
+];
+const edges = [
+  { from: 'agent', to: 'env', fromSide: 'r', toSide: 'r', via: [[540, 62], [540, 232]], label: 'action  a_t', labelAt: [556, 152], labelAnchor: 'start', tone: 'accent' },
+  { from: 'env', to: 'agent', fromSide: 'l', toSide: 'l', via: [[140, 232], [140, 62]], label: 'next state  s_{t+1}', labelAt: [124, 152], labelAnchor: 'end' },
+  { from: 'env', to: 'agent', fromSide: 't', toSide: 'b', label: 'reward  r_t', labelAt: [352, 154], labelAnchor: 'start', dashed: true, tone: 'warn' },
+];
+---
+<div>
+  <FlowDiagram
+    uid="ae"
+    width={700}
+    height={284}
+    title="Agent-environment loop: the agent sends action a_t to the environment, which returns the next state s_{t+1} and a scalar reward r_t"
+    nodes={nodes}
+    edges={edges}
+  />
+</div>

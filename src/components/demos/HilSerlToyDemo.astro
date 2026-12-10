@@ -1,0 +1,323 @@
+---
+/**
+ * Toy HIL-SERL (03-robot-rl.mdx, section 3.2.3). Tabular Q-learning with replay buffers on a
+ * hazard-filled grid; ./hilSim.ts is the learner, ./hilView.ts the pointer and sparkline maths.
+ * Not SAC: it only keeps what the figure is about, where transitions go and how batches are drawn.
+ */
+import DemoHint from './DemoHint.astro';
+import GridBoard from './GridBoard.astro';
+import { CELL, cellCenter } from './gridView';
+import { BATCH_SIZE, DEMO_EPISODES, EPSILON, HAZARD, HAZARD_REWARD, WINDOW, hazardMdp } from './hilSim';
+
+const mdp = hazardMdp();
+const hazards = HAZARD.map((h, s) => ({ h, s })).filter((c) => c.h).map((c) => c.s);
+const SPARK_W = 200;
+const SPARK_H = 40;
+const card = 'rounded border border-neutral-200/80 dark:border-neutral-800/80 bg-white/60 dark:bg-neutral-950/60 p-3';
+const tab = 'hs-tab px-2 py-0.5 rounded border cursor-pointer transition-colors';
+const button = 'px-2 py-0.5 rounded border border-neutral-300 dark:border-neutral-700 cursor-pointer';
+const row = 'flex justify-between gap-3';
+---
+
+<div
+  class="hs-demo not-prose my-8 lg:-mx-16 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-900/50 overflow-hidden"
+  data-hs-demo
+>
+  <div class="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-neutral-200 dark:border-neutral-800 bg-neutral-100/70 dark:bg-neutral-900 text-[13px] font-mono">
+    <span class="px-1.5 py-0.5 rounded bg-neutral-200 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 font-semibold">Toy HIL-SERL</span>
+    <span class="text-neutral-500 dark:text-neutral-400">online vs. RLPD vs. human-in-the-loop · tabular stand-in, not SAC</span>
+  </div>
+
+  <DemoHint>
+    <p><b>What it shows.</b> A tabular Q-learner that has to walk from <b>S</b> to <b>G</b> along a {36}-step winding corridor. Every hatched cell is a hazard (a stand-in for a collision or a joint limit): touching it ends the episode with reward {HAZARD_REWARD}. Reaching G pays +1 and every step costs 0.01. Blue shade is max<sub>a</sub> Q(s, a), the learner's estimate of how good each cell is. This is a toy, not SAC: it keeps only what the HIL-SERL figure is about, <i>which buffer a transition is written to</i> and <i>how a batch is drawn</i>. The agent explores at random with probability ε = {EPSILON}.</p>
+    <p><b>The three modes.</b> <b>online</b> learns only from its own transitions. <b>rlpd</b> also starts with {DEMO_EPISODES} expert demonstrations in an offline buffer, and each batch of {BATCH_SIZE} is half online, half offline. <b>hil</b> is rlpd plus a human: while you hold the mouse button on the board the agent's action is replaced by a step towards your pointer, and those intervention transitions are written to <i>both</i> buffers. With <b>auto-operator</b> on, a scripted operator takes over whenever the agent's own action would enter a hazard. Switching mode restarts the learner.</p>
+    <p><b>How to read it.</b> Watch the <b>success</b> sparkline (share of the last {WINDOW} episodes that reached G) and the <b>hazard hits</b> counter. Online has to crash into the corridor walls over and over before the value signal creeps back from G; rlpd gets there sooner because demonstrations are replayed from the start; hil learns fastest and, with the operator, never hits a hazard at all. <b>interventions / ep</b> falls as the agent takes over. Online and rlpd plateau below 100% only because the 3% random actions sometimes step off the corridor, while the hil operator catches those slips. In hil mode you can also try steering yourself, preferably at a low speed.</p>
+  </DemoHint>
+
+  <div class="p-3 sm:p-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_240px] items-start">
+    <GridBoard
+      uid="hs"
+      walls={mdp.walls}
+      w={mdp.w}
+      h={mdp.h}
+      start={mdp.start}
+      goal={mdp.goal}
+      label="A grid world with a winding safe corridor from S to G between hatched hazard cells; a dot is the learning agent and shading shows its value estimates."
+    >
+      <g style="pointer-events:none">
+        {hazards.map((s) => (
+          <g>
+            <rect class="dg-obstacle" x={(s % mdp.w) * CELL + 2} y={Math.floor(s / mdp.w) * CELL + 2} width={CELL - 4} height={CELL - 4} rx="3"></rect>
+            <rect fill="url(#hs-hatch-warn)" x={(s % mdp.w) * CELL + 2} y={Math.floor(s / mdp.w) * CELL + 2} width={CELL - 4} height={CELL - 4} rx="3"></rect>
+          </g>
+        ))}
+        <circle class="hs-steer" r="19" cx="0" cy="0" style="fill:none;stroke:var(--dg-amber);stroke-width:2.5;stroke-dasharray:4 3;display:none"></circle>
+        <circle class="hs-agent" r="10" cx={cellCenter(mdp.start)[0]} cy={cellCenter(mdp.start)[1]} style="fill:var(--dg-ink);stroke:var(--dg-bg);stroke-width:2"></circle>
+      </g>
+    </GridBoard>
+
+    <div class="space-y-3 text-[13px] font-mono">
+      <div class={`space-y-3 ${card}`}>
+        <div class="flex flex-wrap gap-1.5" role="group" aria-label="Learning mode">
+          <button type="button" class={tab} data-mode="online" title="Learns only from its own transitions">online</button>
+          <button type="button" class={tab} data-mode="rlpd" data-active="true" title="Starts with expert demos; every batch is half online, half offline">rlpd</button>
+          <button type="button" class={tab} data-mode="hil" title="RLPD plus human interventions, written to both buffers">hil</button>
+        </div>
+        <label class="hs-auto-row flex items-center gap-2 text-neutral-700 dark:text-neutral-300" title="hil only: a scripted operator takes over whenever the agent's action would enter a hazard"><input class="hs-auto-input" type="checkbox" checked /> auto-operator</label>
+        <label class="block" title="Environment steps per second">
+          <span class="flex justify-between text-neutral-500 dark:text-neutral-400"><span>speed</span><span class="hs-speed-val text-neutral-900 dark:text-neutral-100"></span></span>
+          <input class="hs-speed-input w-full" type="range" min="0" max="100" step="1" value="55" />
+        </label>
+        <div class="flex gap-1.5">
+          <button type="button" class={`hs-play ${button}`} title="Pause or resume the simulation">pause</button>
+          <button type="button" class={`hs-reset ${button}`} title="Throw away what was learned and start again in the same mode">reset</button>
+        </div>
+        <p class="hs-status text-[12px] text-neutral-500 dark:text-neutral-400 leading-snug"></p>
+      </div>
+
+      <div class={`${card} space-y-1.5 text-neutral-700 dark:text-neutral-300`}>
+        <div class={row} title="Finished episodes"><span>episodes</span><span class="hs-episodes"></span></div>
+        <div class={row} title="Share of the last 20 episodes that reached the goal"><span>success</span><span class="hs-success"></span></div>
+        <div class={row} title="Episodes ended by touching a hazard"><span>hazard hits</span><span class="hs-hits"></span></div>
+        <div class={row} title="Human overrides per episode, over the last 20 episodes"><span>interventions / ep</span><span class="hs-int"></span></div>
+        <div class={row} title="Transitions in the online (ring) buffer"><span>online buffer</span><span class="hs-online"></span></div>
+        <div class={row} title="Transitions in the offline buffer: demonstrations, plus interventions in hil mode"><span>offline buffer</span><span class="hs-offline"></span></div>
+        <svg class="dg w-full h-auto pt-1" viewBox={`0 0 ${SPARK_W} ${SPARK_H}`} role="img" aria-label="Success rate over episodes">
+          <line class="dg-line-muted dg-thin" x1="0" y1={SPARK_H} x2={SPARK_W} y2={SPARK_H}></line>
+          <line class="dg-line-muted dg-thin" x1="0" y1="0" x2={SPARK_W} y2="0" opacity="0.4" stroke-dasharray="3 3"></line>
+          <polyline class="dg-line hs-spark" points="" style="stroke-width:2" vector-effect="non-scaling-stroke"></polyline>
+        </svg>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  .hs-tab {
+    border-color: rgb(212 212 212);
+    color: rgb(82 82 82);
+  }
+  :global(.dark) .hs-tab {
+    border-color: rgb(64 64 64);
+    color: rgb(163 163 163);
+  }
+  .hs-tab[data-active='true'] {
+    background: rgb(23 23 23);
+    border-color: rgb(23 23 23);
+    color: white;
+  }
+  :global(.dark) .hs-tab[data-active='true'] {
+    background: rgb(245 245 245);
+    border-color: rgb(245 245 245);
+    color: rgb(23 23 23);
+  }
+</style>
+
+<script>
+  import { CELL, intensity } from './gridView';
+  import { actionToward, cellAt, sparkPoints } from './hilView';
+  import { HAZARD, interventionRate, newSim, stepSim, successRate, type Mode, type Sim } from './hilSim';
+
+  const SPARK_W = 200;
+  const SPARK_H = 40;
+  const SPEED_MIN = 2;
+  const SPEED_MAX = 400;
+  const MAX_STEPS_PER_FRAME = 40;
+  const MIN_OPACITY = 0;
+  const MAX_OPACITY = 0.75;
+  const HISTORY_CAP = 300;
+
+  const speedFromSlider = (v: number) => Math.round(SPEED_MIN * (SPEED_MAX / SPEED_MIN) ** (v / 100));
+  const setText = (el: Element, text: string) => {
+    if (el.textContent !== text) el.textContent = text;
+  };
+
+  function init(root: HTMLElement) {
+    if (root.dataset.hsReady) return;
+    root.dataset.hsReady = '1';
+
+    const $ = <T extends Element>(sel: string) => root.querySelector<T>(sel)!;
+    const svg = $<SVGSVGElement>('.gv-svg');
+    const agent = $<SVGCircleElement>('.hs-agent');
+    const steerRing = $<SVGCircleElement>('.hs-steer');
+    const heat = new Map<number, SVGRectElement>();
+    root.querySelectorAll<SVGRectElement>('.gv-heat').forEach((el) => heat.set(Number(el.dataset.s), el));
+    const tabs = [...root.querySelectorAll<HTMLButtonElement>('.hs-tab')];
+    const autoInput = $<HTMLInputElement>('.hs-auto-input');
+    const autoRow = $<HTMLElement>('.hs-auto-row');
+    const speedInput = $<HTMLInputElement>('.hs-speed-input');
+    const playBtn = $<HTMLButtonElement>('.hs-play');
+    const status = $<HTMLElement>('.hs-status');
+    const spark = $<SVGPolylineElement>('.hs-spark');
+
+    let mode: Mode = 'rlpd';
+    let sim: Sim = newSim(mode, Math.random);
+    let history: number[] = [];
+    let playing = true;
+    let visible = true;
+    let speed = speedFromSlider(Number(speedInput.value));
+    let carry = 0;
+    let last = 0;
+    let raf = 0;
+    let steerCell: number | null = null; // cell under the held pointer
+    let humanNow = false; // did a human act on the latest step?
+    let lastOutcome = '';
+
+    function drawAgent() {
+      const x = (sim.s % sim.m.w + 0.5) * CELL;
+      const y = (Math.floor(sim.s / sim.m.w) + 0.5) * CELL;
+      agent.setAttribute('cx', String(x));
+      agent.setAttribute('cy', String(y));
+      agent.style.fill = humanNow ? 'var(--dg-amber)' : 'var(--dg-ink)';
+    }
+
+    function drawHeat() {
+      let hi = 0;
+      const best = new Map<number, number>();
+      for (const s of heat.keys()) {
+        if (HAZARD[s]) continue;
+        const v = s === sim.m.goal ? 0 : Math.max(...sim.q[s]);
+        best.set(s, v);
+        hi = Math.max(hi, v);
+      }
+      for (const [s, el] of heat) {
+        const v = best.get(s);
+        const t = v === undefined ? 0 : Math.sqrt(intensity(v, 0, hi));
+        el.setAttribute('fill-opacity', (MIN_OPACITY + t * (MAX_OPACITY - MIN_OPACITY)).toFixed(3));
+      }
+    }
+
+    function drawStats() {
+      setText($('.hs-episodes'), String(sim.episodes));
+      setText($('.hs-success'), sim.recent.length ? `${Math.round(successRate(sim) * 100)}%` : '–');
+      setText($('.hs-hits'), String(sim.violations));
+      setText($('.hs-int'), mode === 'hil' && sim.recent.length ? interventionRate(sim).toFixed(1) : '–');
+      setText($('.hs-online'), sim.online.length.toLocaleString());
+      setText($('.hs-offline'), sim.offline.length.toLocaleString());
+      spark.setAttribute('points', sparkPoints(history, SPARK_W, SPARK_H));
+      setText(status, mode === 'hil'
+        ? steerCell !== null ? 'steering: the agent follows your pointer' : `hold the mouse on the board to steer${lastOutcome ? ' · last: ' + lastOutcome : ''}`
+        : lastOutcome ? `last episode: ${lastOutcome}` : 'steering is only available in hil mode');
+    }
+
+    function drawSteer() {
+      if (steerCell === null || mode !== 'hil') {
+        steerRing.style.display = 'none';
+        return;
+      }
+      steerRing.setAttribute('cx', String((steerCell % sim.m.w + 0.5) * CELL));
+      steerRing.setAttribute('cy', String((Math.floor(steerCell / sim.m.w) + 0.5) * CELL));
+      steerRing.style.display = '';
+    }
+
+    function render() {
+      drawAgent();
+      drawHeat();
+      drawStats();
+      drawSteer();
+    }
+
+    function advance(n: number) {
+      for (let i = 0; i < n; i++) {
+        const human = mode === 'hil' && steerCell !== null ? actionToward(sim.s, steerCell) : null;
+        const ev = stepSim(sim, { human, autoOperator: autoInput.checked }, Math.random);
+        humanNow = ev.human;
+        if (ev.ended) {
+          history.push(successRate(sim));
+          if (history.length > HISTORY_CAP) history.shift();
+          lastOutcome = ev.ended === 'goal' ? 'reached G' : ev.ended === 'hazard' ? 'hit a hazard' : 'timed out';
+        }
+      }
+    }
+
+    function frame(now: number) {
+      raf = 0;
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      carry += dt * speed;
+      const n = Math.min(MAX_STEPS_PER_FRAME, Math.floor(carry));
+      carry -= Math.floor(carry);
+      if (n > 0) {
+        advance(n);
+        render();
+      }
+      schedule();
+    }
+
+    function schedule() {
+      if (playing && visible && !raf) {
+        last = performance.now();
+        raf = requestAnimationFrame(frame);
+      }
+    }
+
+    function reset(next: Mode) {
+      mode = next;
+      sim = newSim(mode, Math.random);
+      history = [];
+      humanNow = false;
+      lastOutcome = '';
+      steerCell = null;
+      carry = 0;
+      tabs.forEach((t) => t.setAttribute('data-active', String(t.dataset.mode === mode)));
+      autoRow.style.opacity = mode === 'hil' ? '' : '0.4';
+      autoInput.disabled = mode !== 'hil';
+      svg.style.touchAction = mode === 'hil' ? 'none' : '';
+      svg.style.cursor = mode === 'hil' ? 'crosshair' : '';
+      render();
+    }
+
+    function pointerCell(e: PointerEvent): number | null {
+      const ctm = svg.getScreenCTM();
+      if (!ctm) return null;
+      const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm.inverse());
+      return cellAt(p.x, p.y, CELL, sim.m.w, sim.m.h);
+    }
+
+    svg.addEventListener('pointerdown', (e) => {
+      if (mode !== 'hil') return;
+      steerCell = pointerCell(e);
+      svg.setPointerCapture(e.pointerId);
+      drawSteer();
+      drawStats();
+    });
+    svg.addEventListener('pointermove', (e) => {
+      if (mode !== 'hil' || steerCell === null) return;
+      steerCell = pointerCell(e) ?? steerCell;
+      drawSteer();
+    });
+    const release = () => {
+      if (steerCell === null) return;
+      steerCell = null;
+      drawSteer();
+      drawStats();
+    };
+    svg.addEventListener('pointerup', release);
+    svg.addEventListener('pointercancel', release);
+
+    tabs.forEach((t) => t.addEventListener('click', () => reset(t.dataset.mode as Mode)));
+    $('.hs-reset').addEventListener('click', () => reset(mode));
+    playBtn.addEventListener('click', () => {
+      playing = !playing;
+      playBtn.textContent = playing ? 'pause' : 'play';
+      schedule();
+    });
+    speedInput.addEventListener('input', () => {
+      speed = speedFromSlider(Number(speedInput.value));
+      setText($('.hs-speed-val'), `${speed} /s`);
+    });
+
+    new IntersectionObserver((entries) => {
+      visible = entries[entries.length - 1].isIntersecting;
+      schedule();
+    }).observe(root);
+
+    setText($('.hs-speed-val'), `${speed} /s`);
+    reset(mode);
+    schedule();
+  }
+
+  const initAll = () => document.querySelectorAll<HTMLElement>('[data-hs-demo]').forEach(init);
+  initAll();
+  document.addEventListener('astro:after-swap', initAll);
+</script>

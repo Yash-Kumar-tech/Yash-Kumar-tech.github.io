@@ -5,6 +5,7 @@
  * The math frame is y-up in units of l; the SVG puts the base at (CX, CY), SCALE px per l.
  */
 import DiagramDefs from '../diagrams/DiagramDefs.astro';
+import DemoHint from './DemoHint.astro';
 import { joints, type Vec2 } from './kinematics';
 
 const L = 1;
@@ -27,26 +28,44 @@ const button = 'px-2 py-0.5 rounded border border-neutral-300 dark:border-neutra
 const sliderLabel = 'flex justify-between text-neutral-500 dark:text-neutral-400';
 const sliderValue = 'text-neutral-900 dark:text-neutral-100';
 const readout = 'space-y-1.5 text-neutral-700 dark:text-neutral-300';
-const note = 'text-[11px] text-neutral-400 dark:text-neutral-500 leading-snug';
+const note = 'text-xs text-neutral-400 dark:text-neutral-500 leading-snug';
 const row = 'flex justify-between';
 ---
 
 <div
-  class="pk-demo not-prose my-8 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-900/50 overflow-hidden"
+  class="pk-demo not-prose my-8 lg:-mx-16 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-900/50 overflow-hidden"
   data-pk-demo
   data-mode="fk"
   data-scale={SCALE}
   data-cx={CX}
   data-cy={CY}
 >
-  <div class="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-neutral-200 dark:border-neutral-800 bg-neutral-100/70 dark:bg-neutral-900 text-xs font-mono">
+  <div class="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-neutral-200 dark:border-neutral-800 bg-neutral-100/70 dark:bg-neutral-900 text-[13px] font-mono">
     <span class="px-1.5 py-0.5 rounded bg-neutral-200 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 font-semibold">2-link arm</span>
-    <button type="button" data-tab="fk" class={tab}>Forward kinematics</button>
-    <button type="button" data-tab="ik" class={tab}>Inverse kinematics</button>
-    <button type="button" data-tab="diff" class={tab}>Diff-IK</button>
+    <button type="button" data-tab="fk" class={tab} title="Joint angles to end-effector position, p = p(q)">Forward kinematics</button>
+    <button type="button" data-tab="ik" class={tab} title="Target position to joint angles, analytically (two solutions)">Inverse kinematics</button>
+    <button type="button" data-tab="diff" class={tab} title="Follow the target by integrating joint velocities, q̇ = J⁺(ṗ* + k_p Δp)">Diff-IK</button>
   </div>
 
-  <div class="p-3 sm:p-4 grid gap-4 md:grid-cols-[minmax(0,1fr)_240px] items-start">
+  <DemoHint>
+    <div data-only="fk" class="space-y-1.5">
+      <p><b>What it shows.</b> Forward kinematics maps joint angles to where the end-effector ends up, p = p(q). Both links have length l, so the arm can only reach points inside the dashed disk ‖p‖ ≤ 2l.</p>
+      <p><b>Controls.</b> θ₁ rotates the whole arm from the +x axis. θ₂ bends the elbow relative to link 1. The blue arcs on the canvas are these two angles.</p>
+      <p><b>How to read it.</b> The panel gives p in units of l. Set θ₂ = 0° and the arm is fully stretched (‖p‖ = 2, on the disk's edge); θ₂ = ±180° folds it back on itself (‖p‖ = 0). At both, det J / l² = sin θ₂ is 0: the arm is at a singularity, where small joint changes can't move the end-effector in some direction.</p>
+    </div>
+    <div data-only="ik" class="space-y-1.5">
+      <p><b>What it shows.</b> Inverse kinematics goes the other way: given a target p*, find the joint angles. For this arm the law of cosines gives cos θ₂ = (‖p*‖² − 2l²) / (2l²), and θ₂ = ±arccos(·) gives two solutions.</p>
+      <p><b>Controls.</b> Click or drag anywhere on the canvas to place the target p*.</p>
+      <p><b>How to read it.</b> The solid arm is the elbow-up solution and the dashed one is elbow-down; both reach the same point. The two merge when the target sits on the edge of the disk, and the marker turns red with "out of reach" once ‖p*‖ &gt; 2l (cos θ₂ would fall outside [−1, 1]). The panel lists both joint solutions in degrees.</p>
+    </div>
+    <div data-only="diff" class="space-y-1.5">
+      <p><b>What it shows.</b> Differential IK doesn't solve for the angles. Each control step it computes joint velocities q̇ = J⁺(q)(ṗ* + k<sub>p</sub>Δp), with Δp = p* − p(q), and integrates them, so the arm slides toward the target.</p>
+      <p><b>Controls.</b> Drag the target. <b>k<sub>p</sub></b> is how hard the pose error is fed back. <b>λ</b> damps the pseudo-inverse. <b>Table</b> restricts θ₁ to [0, π] and keeps the whole arm above the surface; <b>obstacle</b> rejects any step that would hit the circle.</p>
+      <p><b>How to read it.</b> ‖Δp‖ falling to 0 means the target is reached. If it stays above 0 and the arm stops, the target is out of reach or a constraint is blocking the way (the arm stalls rather than going around). ‖q̇‖ is the joint speed: drag the target through the fully stretched pose with λ at its smallest and it spikes, because |det J| → 0; a larger λ keeps it smooth at the cost of slightly less exact tracking.</p>
+    </div>
+  </DemoHint>
+
+  <div class="p-3 sm:p-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_240px] items-start">
     <svg
       class="dg pk-svg w-full h-auto"
       style="touch-action:none"
@@ -114,62 +133,62 @@ const row = 'flex justify-between';
       </g>
     </svg>
 
-    <div class="space-y-3 text-xs font-mono">
+    <div class="space-y-3 text-[13px] font-mono">
       <!-- FK -->
       <div data-only="fk" class={`space-y-3 ${card}`}>
-        <label class="block">
+        <label class="block" title="Shoulder angle: rotates the whole arm, measured from the +x axis">
           <span class={sliderLabel}><span>θ₁</span><span class={`pk-th1-val ${sliderValue}`}></span></span>
           <input class="pk-th1-input w-full" type="range" min="-180" max="180" step="1" value="50" />
         </label>
-        <label class="block">
+        <label class="block" title="Elbow angle, measured relative to link 1">
           <span class={sliderLabel}><span>θ₂</span><span class={`pk-th2-val ${sliderValue}`}></span></span>
           <input class="pk-th2-input w-full" type="range" min="-180" max="180" step="1" value="-70" />
         </label>
       </div>
       <div data-only="fk" class={`${card} ${readout}`}>
         <div class="text-neutral-500 dark:text-neutral-400">p(q), in units of l</div>
-        <div class={row}><span>p<sub>x</sub></span><span class="pk-px"></span></div>
-        <div class={row}><span>p<sub>y</sub></span><span class="pk-py"></span></div>
-        <div class={row}><span>‖p‖</span><span class="pk-pn"></span></div>
-        <div class={`${row} border-t border-neutral-200 dark:border-neutral-800 pt-1.5`}><span>det J / l²</span><span class="pk-det"></span></div>
+        <div class={row} title="End-effector x position, in units of the link length l"><span>p<sub>x</sub></span><span class="pk-px"></span></div>
+        <div class={row} title="End-effector y position, in units of the link length l"><span>p<sub>y</sub></span><span class="pk-py"></span></div>
+        <div class={row} title="Distance of the end-effector from the base; never more than 2l"><span>‖p‖</span><span class="pk-pn"></span></div>
+        <div class={`${row} border-t border-neutral-200 dark:border-neutral-800 pt-1.5`} title="Determinant of the Jacobian divided by l², which equals sin θ₂. Zero means the arm is singular (fully stretched or folded)"><span>det J / l²</span><span class="pk-det"></span></div>
         <div class={`pk-fk-note ${note}`}></div>
       </div>
 
       <!-- IK -->
       <div data-only="ik" class={`${card} ${readout}`}>
         <div class="text-neutral-500 dark:text-neutral-400">drag the target p* (units of l)</div>
-        <div class={row}><span>p*<sub>x</sub></span><span class="pk-tx"></span></div>
-        <div class={row}><span>p*<sub>y</sub></span><span class="pk-ty"></span></div>
-        <div class={row}><span>‖p*‖</span><span class="pk-tn"></span></div>
+        <div class={row} title="Target x position, in units of l"><span>p*<sub>x</sub></span><span class="pk-tx"></span></div>
+        <div class={row} title="Target y position, in units of l"><span>p*<sub>y</sub></span><span class="pk-ty"></span></div>
+        <div class={row} title="Distance of the target from the base; reachable only if at most 2l"><span>‖p*‖</span><span class="pk-tn"></span></div>
         <div class="border-t border-neutral-200 dark:border-neutral-800 pt-1.5 space-y-1">
-          <div class={row}><span>elbow-up</span><span class="pk-sol-up"></span></div>
-          <div class={`${row} text-neutral-500 dark:text-neutral-400`}><span>elbow-down</span><span class="pk-sol-down"></span></div>
+          <div class={row} title="Solution with the elbow above the line from the base to the target (solid arm)"><span>elbow-up</span><span class="pk-sol-up"></span></div>
+          <div class={`${row} text-neutral-500 dark:text-neutral-400`} title="Mirror solution (dashed arm); coincides with elbow-up on the edge of the disk"><span>elbow-down</span><span class="pk-sol-down"></span></div>
         </div>
         <div class={`pk-cos ${note}`}></div>
       </div>
 
       <!-- Diff-IK -->
       <div data-only="diff" class={`space-y-3 ${card}`}>
-        <label class="block">
+        <label class="block" title="Proportional gain: how strongly the pose error is fed back into the joint velocities">
           <span class={sliderLabel}><span>gain k<sub>p</sub></span><span class={`pk-kp-val ${sliderValue}`}></span></span>
           <input class="pk-kp-input w-full" type="range" min="0.5" max="12" step="0.5" value="4" />
         </label>
-        <label class="block">
+        <label class="block" title="Damping of the pseudo-inverse: larger is smoother near singularities but tracks less exactly">
           <span class={sliderLabel}><span>damping λ</span><span class={`pk-lam-val ${sliderValue}`}></span></span>
           <input class="pk-lam-input w-full" type="range" min="0.01" max="0.5" step="0.01" value="0.1" />
         </label>
-        <label class="flex items-center gap-2 text-neutral-700 dark:text-neutral-300"><input class="pk-table-input" type="checkbox" /> table surface (θ₁ ∈ [0, π])</label>
-        <label class="flex items-center gap-2 text-neutral-700 dark:text-neutral-300"><input class="pk-obs-input" type="checkbox" /> workspace obstacle</label>
+        <label class="flex items-center gap-2 text-neutral-700 dark:text-neutral-300" title="Restrict θ₁ to [0, π] and keep the whole arm above the surface"><input class="pk-table-input" type="checkbox" /> table surface (θ₁ ∈ [0, π])</label>
+        <label class="flex items-center gap-2 text-neutral-700 dark:text-neutral-300" title="Reject any step that would make the arm hit the red circle; the arm stalls instead of going around"><input class="pk-obs-input" type="checkbox" /> workspace obstacle</label>
         <div class="flex gap-2">
-          <button type="button" class={`pk-play ${button}`}>pause</button>
-          <button type="button" class={`pk-reset ${button}`}>reset</button>
+          <button type="button" class={`pk-play ${button}`} title="Pause or resume the simulation">pause</button>
+          <button type="button" class={`pk-reset ${button}`} title="Put the arm back at the FK slider pose">reset</button>
         </div>
       </div>
       <div data-only="diff" class={`${card} ${readout}`}>
         <div class="text-neutral-500 dark:text-neutral-400">q̇ = J⁺(ṗ* + k<sub>p</sub>Δp)</div>
-        <div class={row}><span>‖Δp‖</span><span class="pk-err"></span></div>
-        <div class={row}><span>‖q̇‖</span><span class="pk-qdot"></span></div>
-        <div class={row}><span>|det J| / l²</span><span class="pk-det-abs"></span></div>
+        <div class={row} title="Distance between the end-effector and the target; 0 means it has arrived"><span>‖Δp‖</span><span class="pk-err"></span></div>
+        <div class={row} title="Joint speed (rad/s); spikes near singularities"><span>‖q̇‖</span><span class="pk-qdot"></span></div>
+        <div class={row} title="Determinant of the Jacobian divided by l²; near 0 the arm is close to a singularity"><span>|det J| / l²</span><span class="pk-det-abs"></span></div>
         <div class={`pk-diff-note ${note}`}></div>
       </div>
     </div>

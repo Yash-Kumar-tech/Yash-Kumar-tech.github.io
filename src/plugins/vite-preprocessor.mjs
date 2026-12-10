@@ -39,11 +39,12 @@ export function viteReadingPreprocessor() {
             }
 
             const cite = citationsList[citeIndex - 1];
+            const metaLine = [cite.authors, cite.year].filter(Boolean).join(' · ');
             const linkHtml = cite.url
-              ? `<a href="${cite.url}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-[11px] font-mono text-neutral-900 dark:text-neutral-100 hover:underline">Open paper <span class="text-neutral-400">↗</span></a>`
-              : `<span class="text-[11px] font-mono text-neutral-400">${cite.venue || 'Reference'}</span>`;
+              ? `<a class="citation-link" href="${cite.url}" target="_blank" rel="noopener noreferrer">Open paper ↗</a>`
+              : `<span class="citation-venue">no link</span>`;
 
-            return `<span class="citation-wrapper relative inline-block group"><a href="#ref-${citeIndex}" class="citation-badge font-mono text-xs text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 underline decoration-dotted decoration-neutral-400 underline-offset-2 px-1 py-0.5 rounded hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors" data-ref="${citeIndex}">[${citeIndex}]</a><span class="citation-popup pointer-events-none opacity-0 group-hover:opacity-100 group-hover:pointer-events-auto transition-all duration-150 absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-50 w-72 sm:w-80 p-3 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-xl text-xs leading-relaxed text-neutral-700 dark:text-neutral-300" role="tooltip"><span class="font-semibold text-neutral-900 dark:text-neutral-100 block mb-1 line-clamp-2">[${citeIndex}] ${cite.title}</span><span class="text-neutral-500 dark:text-neutral-400 block text-[11px] font-mono mb-2">${cite.authors}${cite.year ? ` (${cite.year})` : ''}</span>${linkHtml}</span></span>`;
+            return `<span class="citation-wrapper"><a class="citation-badge" href="#ref-${citeIndex}" data-ref="${citeIndex}">[${citeIndex}]</a><span class="citation-popup" role="tooltip"><span class="citation-title">${cite.title}</span><span class="citation-authors">${metaLine}</span><span class="citation-foot"><span class="citation-venue">${cite.venue || 'Reference'}</span>${linkHtml}</span></span></span>`;
           })
           .join(' ');
       });

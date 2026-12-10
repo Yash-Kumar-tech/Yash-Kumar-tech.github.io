@@ -20,6 +20,7 @@ import WorkspaceConstraints from '../../../components/diagrams/WorkspaceConstrai
 import MovingObstacle from '../../../components/diagrams/MovingObstacle.astro';
 import FeedbackLoop from '../../../components/diagrams/FeedbackLoop.astro';
 import PlanarKinematicsDemo from '../../../components/demos/PlanarKinematicsDemo.astro';
+import FeedbackObstacleDemo from '../../../components/demos/FeedbackObstacleDemo.astro';
 
 Classical dynamics-based robotics works well in constrained settings where obstacles are either absent or can be modelled easily. However, they have some glaring limitations:
 
@@ -131,6 +132,8 @@ In practice, following a trajectory with a closed feedback loop can consist of f
 <Figure number="2.4" caption="Block diagram of diff-IK tracking with proportional feedback: the pose error is scaled by the gain and added to the feed-forward target velocity before the Jacobian pseudo-inverse maps it to joint velocities.">
   <FeedbackLoop />
 </Figure>
+
+<FeedbackObstacleDemo />
 
 More advanced techniques for control including feedback linearization, PID control, Linear Quadratic Regulator (LQR) or Model-Predictive Control (MPC) can be employed to stabilize tracking and reject moderate perturbations. 
 Feedback control presents its challenges as well: tuning gains remains laborious and system-specific. Further, manipulation tasks present intermittent contacts inducing hybrid dynamics (mode switches) and discontinuities in the Jacobian, challenging the stability guarantees of the controller and thus often necessitating rather conservative gains and substantial hand-tuning.

@@ -77,12 +77,12 @@ const jointClass = ghost ? 'dg-joint-ghost' : 'dg-joint';
     <g>
       <line class="dg-line-muted" x1={x} y1={y} x2={xAxis0.x} y2={xAxis0.y} marker-end={`url(#${uid}-arrow-muted)`}></line>
       <line class="dg-line-muted" x1={x} y1={y} x2={yAxis0.x} y2={yAxis0.y} marker-end={`url(#${uid}-arrow-muted)`}></line>
-      <text class="dg-t dg-t-muted dg-math" style="font-size:13px" x={xAxis0.x + 5} y={xAxis0.y + 4}>x</text>
-      <text class="dg-t dg-t-muted dg-math" style="font-size:13px" x={yAxis0.x - 3} y={yAxis0.y - 6} text-anchor="middle">y</text>
+      <text class="dg-t dg-t-muted dg-math" style="font-size:14px" x={xAxis0.x + 5} y={xAxis0.y + 4}>x</text>
+      <text class="dg-t dg-t-muted dg-math" style="font-size:14px" x={yAxis0.x - 3} y={yAxis0.y - 6} text-anchor="middle">y</text>
       <line class="dg-line-muted" x1={elbow.x} y1={elbow.y} x2={xAxis1.x} y2={xAxis1.y} marker-end={`url(#${uid}-arrow-muted)`}></line>
       <line class="dg-line-muted" x1={elbow.x} y1={elbow.y} x2={yAxis1.x} y2={yAxis1.y} marker-end={`url(#${uid}-arrow-muted)`}></line>
-      <text class="dg-t dg-t-muted dg-math" style="font-size:13px" x={xAxis1.x + 4} y={xAxis1.y - 4}>x<tspan font-size="9.5" dy="3">1</tspan></text>
-      <text class="dg-t dg-t-muted dg-math" style="font-size:13px" x={yAxis1.x - 6} y={yAxis1.y - 5} text-anchor="middle">y<tspan font-size="9.5" dy="3">1</tspan></text>
+      <text class="dg-t dg-t-muted dg-math" style="font-size:14px" x={xAxis1.x + 4} y={xAxis1.y - 4}>x<tspan font-size="9.5" dy="3">1</tspan></text>
+      <text class="dg-t dg-t-muted dg-math" style="font-size:14px" x={yAxis1.x - 6} y={yAxis1.y - 5} text-anchor="middle">y<tspan font-size="9.5" dy="3">1</tspan></text>
     </g>
   )}
 
@@ -111,6 +111,6 @@ const jointClass = ghost ? 'dg-joint-ghost' : 'dg-joint';
   <circle class={jointClass} cx={elbow.x} cy={elbow.y} r="8"></circle>
   <circle class={ghost ? 'dg-joint-ghost' : 'dg-ee'} cx={ee.x} cy={ee.y} r="6"></circle>
   {eeLabel && !ghost && (
-    <text class="dg-t dg-bold dg-mono" style="font-size:12px" x={ee.x + 11} y={ee.y + 4}>ee</text>
+    <text class="dg-t dg-bold dg-mono" style="font-size:14px" x={ee.x + 11} y={ee.y + 4}>ee</text>
   )}
 </g>

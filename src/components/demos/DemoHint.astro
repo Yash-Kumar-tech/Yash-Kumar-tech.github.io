@@ -1,0 +1,27 @@
+---
+/** Collapsible "how to read this" card shared by the interactive demos. */
+interface Props {
+  title?: string;
+  open?: boolean;
+}
+const { title = 'How to read this demo', open = true } = Astro.props;
+---
+
+<details class="demo-hint border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900/70" open={open}>
+  <summary class="px-4 py-2 text-[13px] font-mono text-neutral-500 dark:text-neutral-400 cursor-pointer select-none hover:text-neutral-800 dark:hover:text-neutral-200">
+    ⓘ {title}
+  </summary>
+  <div class="px-4 pb-3 text-[13px] leading-relaxed text-neutral-600 dark:text-neutral-400 space-y-1.5">
+    <slot />
+  </div>
+</details>
+
+<style>
+  .demo-hint :global(b) {
+    font-weight: 600;
+    color: rgb(38 38 38);
+  }
+  :global(.dark) .demo-hint :global(b) {
+    color: rgb(229 229 229);
+  }
+</style>

@@ -221,3 +221,23 @@ const formattedDate = pubDate
     </footer>
   </article>
 </BaseLayout>
+
+<script>
+  // Keep citation hover cards inside the viewport: nudge sideways, flip below near the top.
+  const place = (wrapper: HTMLElement) => {
+    const badge = wrapper.querySelector<HTMLElement>('.citation-badge');
+    const card = wrapper.querySelector<HTMLElement>('.citation-popup');
+    if (!badge || !card) return;
+    const b = badge.getBoundingClientRect();
+    const w = card.offsetWidth;
+    const margin = 12;
+    const centre = b.left + b.width / 2;
+    const shift = Math.max(margin - (centre - w / 2), 0) - Math.max(centre + w / 2 - (innerWidth - margin), 0);
+    wrapper.style.setProperty('--cite-shift', `${Math.round(shift)}px`);
+    wrapper.dataset.side = b.top - card.offsetHeight < 72 ? 'below' : 'above';
+  };
+  for (const w of document.querySelectorAll<HTMLElement>('.citation-wrapper')) {
+    w.addEventListener('pointerenter', () => place(w));
+    w.addEventListener('focusin', () => place(w));
+  }
+</script>

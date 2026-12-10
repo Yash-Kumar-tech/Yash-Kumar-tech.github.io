@@ -1,6 +1,6 @@
 // Run: node --experimental-strip-types src/components/demos/kinematics.check.mjs
 import {
-  armHitsCircle, det2, diffIkStep, distPointSegment, fk, ik, jacobian, joints, pinv,
+  armHitsCircle, det2, diffIkStep, distPointSegment, fk, ik, jacobian, joints, midpoint, midpointJacobian, pinv,
 } from './kinematics.ts';
 
 const PI = Math.PI;
@@ -70,5 +70,24 @@ check('distPointSegment: degenerate segment', () => near(distPointSegment([1, 0]
 check('armHitsCircle: arm through the centre', () => armHitsCircle([1.1, 0], 1, [0.55, 1.25], 0.28));
 check('armHitsCircle: arm straight up misses', () => !armHitsCircle([PI / 2, 0], 1, [0.55, 1.25], 0.28));
 check('armHitsCircle: arm along +x misses', () => !armHitsCircle([0, 0], 1, [0.55, 1.25], 0.28));
+
+check('midpointJacobian: value', () => {
+  try {
+    const J = midpointJacobian([0, 0], 1);
+    return nearVec(J[0], [0, 0]) && nearVec(J[1], [1.5, 0.5]);
+  } catch { return false; }
+});
+check('midpointJacobian: matches a finite difference', () => {
+  try {
+    const q = [0.4, -0.9], l = 1.2, h = 1e-6;
+    const J = midpointJacobian(q, l);
+    const base = midpoint(q, l);
+    return [0, 1].every((col) => {
+      const qh = [...q]; qh[col] += h;
+      const d = midpoint(qh, l);
+      return near((d[0] - base[0]) / h, J[0][col], 1e-4) && near((d[1] - base[1]) / h, J[1][col], 1e-4);
+    });
+  } catch { return false; }
+});
 
 process.exit(failures ? 1 : 0);

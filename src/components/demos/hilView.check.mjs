@@ -1,0 +1,17 @@
+import { actionToward, cellAt, sparkPoints } from './hilView.ts';
+import { MOVES, idx } from './gridMdp.ts';
+let fail = 0;
+const ok = (n, c) => { console.log((c ? 'ok   ' : 'FAIL ') + n); if (!c) fail++; };
+const mv = (a) => MOVES[a];
+ok('actionToward: right', JSON.stringify(mv(actionToward(idx(2, 2), idx(6, 3)))) === '[1,0]');
+ok('actionToward: left', JSON.stringify(mv(actionToward(idx(5, 2), idx(1, 2)))) === '[-1,0]');
+ok('actionToward: down (y grows downward)', JSON.stringify(mv(actionToward(idx(2, 0), idx(3, 5)))) === '[0,1]');
+ok('actionToward: up', JSON.stringify(mv(actionToward(idx(2, 4), idx(2, 0)))) === '[0,-1]');
+ok('actionToward: tie goes horizontal', JSON.stringify(mv(actionToward(idx(0, 0), idx(2, 2)))) === '[1,0]');
+ok('actionToward: same cell is null', actionToward(idx(3, 3), idx(3, 3)) === null);
+ok('cellAt: inside', cellAt(100, 100, 48, 11, 7) === idx(2, 2));
+ok('cellAt: outside', cellAt(-1, 10, 48, 11, 7) === null && cellAt(10, 400, 48, 11, 7) === null);
+ok('sparkPoints: empty', sparkPoints([], 100, 20) === '');
+ok('sparkPoints: 1 is top, 0 is bottom, clamped', sparkPoints([0, 1, 2], 100, 20) === '0.0,20.0 50.0,0.0 100.0,0.0');
+ok('sparkPoints: single value sits at the right edge', sparkPoints([0.5], 100, 20) === '100.0,10.0');
+process.exit(fail ? 1 : 0);

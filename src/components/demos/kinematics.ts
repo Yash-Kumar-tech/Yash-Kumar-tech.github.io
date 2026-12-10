@@ -52,6 +52,26 @@ export function joints(q: Vec2, l: number): { base: Vec2; elbow: Vec2; ee: Vec2 
   return { base: [0, 0], elbow, ee };
 }
 
+/** Midpoint of link 2, the point the feedback demo keeps clear of obstacles. */
+export function midpoint(q: Vec2, l: number): Vec2 {
+  const { elbow, ee } = joints(q, l);
+  return [(elbow[0] + ee[0]) / 2, (elbow[1] + ee[1]) / 2];
+}
+
+/**
+ * Jacobian of the link-2 midpoint, J_mid = ∂p_mid/∂q. Rotating the whole arm about the base
+ * moves a point (x, y) along (-y, x), which gives the first column; the second column only
+ * involves link 2, at half its length.
+ */
+export function midpointJacobian(q: Vec2, l: number): Mat2 {
+  const [px, py] = midpoint(q, l);
+  const a = q[0] + q[1];
+  return [
+    [-py, -(l / 2) * Math.sin(a)],
+    [px, (l / 2) * Math.cos(a)],
+  ];
+}
+
 /** Jacobian J(q) = ∂p/∂q, with columns ∂p/∂θ1 and ∂p/∂θ2. det J = l² sin θ2. */
 export function jacobian(q: Vec2, l: number): Mat2 {
   const [t1, t2] = q;

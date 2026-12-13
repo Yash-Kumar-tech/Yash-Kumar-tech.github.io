@@ -1,0 +1,89 @@
+---
+/** Figure 4.1 — (A) latent-variable model, (B) VAE encoder / latent / decoder. */
+import DiagramDefs from './DiagramDefs.astro';
+import Rich from './Rich.astro';
+const uid = 'vae';
+const ar = (t: string) => `url(#${uid}-arrow-${t})`;
+const bars = [0.5, 0.9, 0.7, 0.4, 1, 0.6]; // relative heights of a 6-value vector icon
+---
+<svg class="dg" viewBox="0 0 1000 310" role="img" aria-label="Two panels. A: a latent variable z generates the observation-action pair (o, a) through p(o, a given z), drawn as a solid arrow, and is inferred back from it through q(z given o, a), drawn as a dashed arrow. B: a variational autoencoder, where an encoder q_phi(z given o, a) maps the observation and the action to a latent space with prior p(z), and a decoder p_theta(o, a given z) reconstructs the observation and the action." xmlns="http://www.w3.org/2000/svg">
+  <title>Latent variable model and the variational auto-encoder</title>
+  <DiagramDefs uid={uid} />
+
+  <line class="dg-line-muted dg-dash dg-thin" x1="455" y1="10" x2="455" y2="300"></line>
+  <text class="dg-t dg-t-title" x="445" y="26" text-anchor="end">(A)</text>
+  <text class="dg-t dg-t-title" x="990" y="26" text-anchor="end">(B)</text>
+
+  <!-- ===================== PANEL A ===================== -->
+  <circle class="dg-node-accent" cx="75" cy="170" r="34"></circle>
+  <text class="dg-t dg-math" style="font-size:24px" x="75" y="179" text-anchor="middle">z</text>
+  <text class="dg-t dg-t-sm" x="75" y="228" text-anchor="middle">≈ picking</text>
+  <text class="dg-t dg-t-sm" x="75" y="246" text-anchor="middle">the block</text>
+
+  <!-- (o, a) box: tiny camera view + action vector -->
+  <rect class="dg-node" x="285" y="78" width="155" height="190" rx="8"></rect>
+  <text class="dg-t dg-math" style="font-size:19px" x="362" y="102" text-anchor="middle">o, a</text>
+  <g transform="translate(330 114)">
+    <rect class="dg-box" width="64" height="48" rx="3" style="fill:var(--dg-bg)"></rect>
+    <line class="dg-line-muted dg-thin" x1="4" y1="38" x2="60" y2="38"></line>
+    <line class="dg-link" x1="10" y1="10" x2="26" y2="22" style="stroke-width:3"></line>
+    <line class="dg-link" x1="26" y1="22" x2="38" y2="32" style="stroke-width:3"></line>
+    <circle class="dg-ee" cx="38" cy="32" r="3"></circle>
+    <rect class="dg-node-warn" x="44" y="30" width="8" height="8" rx="1"></rect>
+  </g>
+  <text class="dg-t dg-t-sm dg-mono" x="362" y="190" text-anchor="middle">13.4, −46.3, 55.4,</text>
+  <text class="dg-t dg-t-sm dg-mono" x="362" y="208" text-anchor="middle">62.3, −45.0, 20.7</text>
+  <text class="dg-t dg-t-muted dg-t-sm" x="362" y="248" text-anchor="middle">image + action vector</text>
+
+  <!-- generative arrow (solid, top) -->
+  <path class="dg-line" d="M 100,141 C 150,60 235,50 283,110" fill="none" marker-end={ar('ink')}></path>
+  <text class="dg-t dg-math" style="font-size:17px" x="190" y="50" text-anchor="middle"><Rich text="p(o, a | z)" /></text>
+  <!-- inference arrow (dashed, bottom) -->
+  <path class="dg-line-accent dg-dash" d="M 283,238 C 235,290 150,290 102,200" fill="none" marker-end={ar('accent')}></path>
+  <text class="dg-t dg-t-accent dg-math" style="font-size:17px" x="190" y="302" text-anchor="middle"><Rich text="q(z | o, a)" /></text>
+
+  <!-- ===================== PANEL B ===================== -->
+  <!-- o input -->
+  <text class="dg-t dg-math" style="font-size:19px" x="506" y="62" text-anchor="middle">o</text>
+  <g transform="translate(474 70)">
+    <rect class="dg-box" width="64" height="48" rx="3" style="fill:var(--dg-bg)"></rect>
+    <line class="dg-line-muted dg-thin" x1="4" y1="38" x2="60" y2="38"></line>
+    <line class="dg-link" x1="10" y1="10" x2="26" y2="22" style="stroke-width:3"></line>
+    <line class="dg-link" x1="26" y1="22" x2="38" y2="32" style="stroke-width:3"></line>
+    <circle class="dg-ee" cx="38" cy="32" r="3"></circle>
+    <rect class="dg-node-warn" x="44" y="30" width="8" height="8" rx="1"></rect>
+  </g>
+  {bars.map((v, i) => <rect class="dg-fill-muted" x={474 + i * 11} y={150 - v * 22} width="8" height={v * 22} rx="1"></rect>)}
+  <text class="dg-t dg-t-muted dg-t-sm" x="506" y="170" text-anchor="middle">+ state</text>
+  <!-- a input -->
+  <text class="dg-t dg-math" style="font-size:19px" x="506" y="206" text-anchor="middle">a</text>
+  {bars.map((v, i) => <rect class="dg-fill-ink" x={474 + i * 11} y={244 - v * 26} width="8" height={v * 26} rx="1"></rect>)}
+
+  <line class="dg-line" x1="545" y1="100" x2="568" y2="100" marker-end={ar('ink')}></line>
+  <line class="dg-line" x1="545" y1="232" x2="568" y2="232" marker-end={ar('ink')}></line>
+
+  <!-- encoder (narrows) -->
+  <polygon class="dg-node-accent" points="570,66 650,112 650,208 570,254"></polygon>
+  <text class="dg-t dg-t-sm" x="610" y="165" text-anchor="middle">encoder</text>
+  <text class="dg-t dg-math" style="font-size:16px" x="610" y="284" text-anchor="middle"><Rich text="q_φ(z | o, a)" /></text>
+
+  <!-- latent space -->
+  <line class="dg-line-muted" x1="700" y1="205" x2="790" y2="205" marker-start={ar('muted')} marker-end={ar('muted')}></line>
+  <line class="dg-line-muted" x1="745" y1="252" x2="745" y2="156" marker-start={ar('muted')} marker-end={ar('muted')}></line>
+  <line class="dg-line-muted" x1="722" y1="228" x2="768" y2="182" marker-start={ar('muted')} marker-end={ar('muted')}></line>
+  <line class="dg-line" x1="650" y1="140" x2="728" y2="140" marker-end={ar('ink')}></line>
+  <circle class="dg-fill-ink" cx="733" cy="140" r="4.5"></circle>
+  <text class="dg-t dg-math" style="font-size:18px" x="722" y="128" text-anchor="middle">z</text>
+  <line class="dg-line" x1="738" y1="140" x2="818" y2="140" marker-end={ar('ink')}></line>
+  <text class="dg-t dg-math" style="font-size:16px" x="745" y="284" text-anchor="middle"><Rich text="p(z)" /></text>
+
+  <!-- decoder (widens) -->
+  <polygon class="dg-node-accent" points="820,112 900,66 900,254 820,208"></polygon>
+  <text class="dg-t dg-t-sm" x="860" y="165" text-anchor="middle">decoder</text>
+  <text class="dg-t dg-math" style="font-size:16px" x="860" y="284" text-anchor="middle"><Rich text="p_θ(o, a | z)" /></text>
+
+  <line class="dg-line" x1="900" y1="100" x2="950" y2="100" marker-end={ar('ink')}></line>
+  <text class="dg-t dg-math" style="font-size:19px" x="968" y="107" text-anchor="middle">o</text>
+  <line class="dg-line" x1="900" y1="232" x2="950" y2="232" marker-end={ar('ink')}></line>
+  <text class="dg-t dg-math" style="font-size:19px" x="968" y="239" text-anchor="middle">a</text>
+</svg>

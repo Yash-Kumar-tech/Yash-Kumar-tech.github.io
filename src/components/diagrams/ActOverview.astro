@@ -1,0 +1,76 @@
+---
+/** Figure 4.2 — Action Chunking with Transformers (ACT): chunking vs single steps, the CVAE, the probabilistic view. */
+import DiagramDefs from './DiagramDefs.astro';
+import Rich from './Rich.astro';
+const uid = 'act';
+const ar = (t: string) => `url(#${uid}-arrow-${t})`;
+const thumbs = [{ y: 40, ghost: false }, { y: 232, ghost: true }];
+---
+<svg class="dg" viewBox="0 0 1000 440" role="img" aria-label="Action Chunking with Transformers. Left: a single-step policy predicts one action from the observation, while an action-chunking policy predicts H actions at once, shown as a ghosted trajectory. Centre: the CVAE, where an encoder takes inputs and feeds a transformer encoder inside the decoder; the transformer encoder also receives state and image, and cross-attends into the transformer decoder, which outputs the action chunk. Right: the encoder is the posterior q_phi(z given o, a) with a learned prior p_omega(z given o), and the decoder is p_theta(a given z, o)." xmlns="http://www.w3.org/2000/svg">
+  <title>Action Chunking with Transformers (ACT)</title>
+  <DiagramDefs uid={uid} />
+
+  <line class="dg-line-muted dg-dash dg-thin" x1="305" y1="14" x2="305" y2="430"></line>
+  <line class="dg-line-muted dg-dash dg-thin" x1="722" y1="14" x2="722" y2="430"></line>
+
+  <!-- ============ LEFT: single steps vs. chunking ============ -->
+  {thumbs.map((t) => (
+    <g>
+      <rect class="dg-box" x="24" y={t.y} width="256" height="124" rx="6" style="fill:var(--dg-bg)"></rect>
+      <line class="dg-line-muted dg-thin" x1="32" y1={t.y + 98} x2="272" y2={t.y + 98}></line>
+      <line class="dg-link" x1="58" y1={t.y + 92} x2="128" y2={t.y + 42} style="stroke-width:4"></line>
+      <line class="dg-link" x1="128" y1={t.y + 42} x2="186" y2={t.y + 70} style="stroke-width:4"></line>
+      <circle class="dg-joint" cx="58" cy={t.y + 92} r="5"></circle>
+      <circle class="dg-joint" cx="128" cy={t.y + 42} r="5"></circle>
+      <circle class="dg-ee" cx="186" cy={t.y + 70} r="5"></circle>
+      <rect class="dg-node-warn" x="226" y={t.y + 80} width="20" height="18" rx="2"></rect>
+      {t.ghost && (
+        <g>
+          <path class="dg-line-accent dg-dash" d={`M 186,${t.y + 70} C 200,${t.y + 40} 230,${t.y + 40} 236,${t.y + 76}`} fill="none" marker-end={ar('accent')}></path>
+          <circle class="dg-ee" cx="204" cy={t.y + 50} r="5" opacity="0.5"></circle>
+          <circle class="dg-ee" cx="222" cy={t.y + 46} r="5" opacity="0.3"></circle>
+        </g>
+      )}
+    </g>
+  ))}
+  <text class="dg-t dg-t-sm" x="152" y="190" text-anchor="middle">Single actions</text>
+  <text class="dg-t dg-math" style="font-size:17px" x="152" y="212" text-anchor="middle"><Rich text="p_θ(a_t | o_t)" /></text>
+  <text class="dg-t dg-t-sm dg-t-accent" x="152" y="382" text-anchor="middle">Action chunking</text>
+  <text class="dg-t dg-t-accent dg-math" style="font-size:17px" x="152" y="404" text-anchor="middle"><Rich text="p_θ(a_{t:t+H} | o_t)" /></text>
+
+  <!-- ============ CENTRE: CVAE ============ -->
+  <rect class="dg-node" x="420" y="48" width="180" height="50" rx="8" style="stroke-dasharray:6 4"></rect>
+  <text class="dg-t" x="510" y="78" text-anchor="middle">CVAE encoder</text>
+  <line class="dg-line-accent" x1="660" y1="73" x2="602" y2="73" marker-end={ar('accent')}></line>
+  <text class="dg-t dg-t-muted dg-mono" x="666" y="78">inputs</text>
+  <!-- encoder -> transformer encoder -->
+  <polyline class="dg-line-accent" points="420,73 322,73 322,252 352,252" marker-end={ar('accent')}></polyline>
+
+  <rect class="dg-node-accent" x="336" y="150" width="358" height="196" rx="10" style="fill:none"></rect>
+  <text class="dg-t dg-t-accent dg-bold" x="515" y="334" text-anchor="middle">CVAE decoder</text>
+
+  <rect class="dg-node" x="354" y="214" width="140" height="76" rx="8" style="stroke-dasharray:6 4"></rect>
+  <text class="dg-t" x="424" y="248" text-anchor="middle">Transformer</text>
+  <text class="dg-t" x="424" y="268" text-anchor="middle">Encoder</text>
+  <rect class="dg-node" x="536" y="214" width="140" height="76" rx="8" style="stroke-dasharray:6 4"></rect>
+  <text class="dg-t" x="606" y="248" text-anchor="middle">Transformer</text>
+  <text class="dg-t" x="606" y="268" text-anchor="middle">Decoder</text>
+  <polyline class="dg-line dg-dash" points="424,214 424,186 606,186 606,212" marker-end={ar('ink')}></polyline>
+  <text class="dg-t dg-t-sm" x="515" y="176" text-anchor="middle">Cross Attention</text>
+
+  <line class="dg-line-accent" x1="394" y1="392" x2="394" y2="292" marker-end={ar('accent')}></line>
+  <line class="dg-line-accent" x1="454" y1="392" x2="454" y2="292" marker-end={ar('accent')}></line>
+  <text class="dg-t dg-t-muted dg-mono" x="394" y="414" text-anchor="middle">state*</text>
+  <text class="dg-t dg-t-muted dg-mono" x="454" y="432" text-anchor="middle">image*</text>
+  <line class="dg-line-accent" x1="606" y1="292" x2="606" y2="392" marker-end={ar('accent')}></line>
+  <text class="dg-t dg-t-muted dg-mono" x="606" y="414" text-anchor="middle">outputs</text>
+
+  <!-- ============ RIGHT: probabilistic view ============ -->
+  <polygon class="dg-node-accent" points="752,60 960,60 912,150 800,150"></polygon>
+  <text class="dg-t dg-math" style="font-size:17px" x="856" y="94" text-anchor="middle"><Rich text="q_φ(z | o, a)" /></text>
+  <text class="dg-t dg-math" style="font-size:17px" x="856" y="120" text-anchor="middle"><Rich text="+ p_ω(z | o)" /></text>
+  <line class="dg-line" x1="856" y1="152" x2="856" y2="236" marker-end={ar('ink')}></line>
+  <text class="dg-t dg-math" style="font-size:18px" x="870" y="200">z</text>
+  <polygon class="dg-node-accent" points="800,240 912,240 960,330 752,330"></polygon>
+  <text class="dg-t dg-math" style="font-size:17px" x="856" y="294" text-anchor="middle"><Rich text="p_θ(a | z, o)" /></text>
+</svg>

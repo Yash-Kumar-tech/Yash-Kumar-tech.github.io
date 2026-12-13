@@ -23,7 +23,7 @@ const uniqueId = 'ac-' + Math.random().toString(36).substring(2, 9);
 <div class="my-5 p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-900/50 text-sm" id={uniqueId}>
   <div class="flex items-center justify-between mb-2">
     <span class="font-medium text-neutral-900 dark:text-neutral-100">{title}</span>
-    <span class="font-mono text-xs text-neutral-400 dark:text-neutral-500">A/B comparison</span>
+    <span class="font-mono text-xs text-neutral-500 dark:text-neutral-400">A/B comparison</span>
   </div>
 
   {description && (
@@ -39,7 +39,7 @@ const uniqueId = 'ac-' + Math.random().toString(36).substring(2, 9);
         <span class="text-xs font-mono text-neutral-500 dark:text-neutral-400 truncate pr-2">
           {inputLabel}
         </span>
-        <span class="audio-time text-[11px] font-mono text-neutral-400 dark:text-neutral-500 shrink-0">
+        <span class="audio-time text-xs font-mono text-neutral-500 dark:text-neutral-400 shrink-0">
           0:00
         </span>
       </div>
@@ -76,7 +76,7 @@ const uniqueId = 'ac-' + Math.random().toString(36).substring(2, 9);
         <span class="text-xs font-mono text-neutral-800 dark:text-neutral-200 font-medium truncate pr-2">
           {outputLabel}
         </span>
-        <span class="audio-time text-[11px] font-mono text-neutral-400 dark:text-neutral-500 shrink-0">
+        <span class="audio-time text-xs font-mono text-neutral-500 dark:text-neutral-400 shrink-0">
           0:00
         </span>
       </div>

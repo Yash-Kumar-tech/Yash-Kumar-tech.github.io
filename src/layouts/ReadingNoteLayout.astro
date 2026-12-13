@@ -1,6 +1,8 @@
 ---
 import BaseLayout from './BaseLayout.astro';
 import SeriesBox from '../components/SeriesBox.astro';
+import TableOfContents from '../components/TableOfContents.astro';
+import type { MarkdownHeading } from 'astro';
 
 interface SeriesPostItem {
   title: string;
@@ -15,6 +17,7 @@ interface SeriesInfo {
 }
 
 interface Props {
+  headings?: MarkdownHeading[];
   title: string;
   author: string;
   status: 'To Read' | 'Reading' | 'Read';
@@ -30,6 +33,7 @@ interface Props {
 }
 
 const {
+  headings = [],
   title,
   author,
   status,
@@ -61,11 +65,11 @@ const formattedDate = pubDate
 ---
 
 <BaseLayout title={`Notes: ${title}`} description={description || `Reading notes for ${title} by ${author}`} type="article">
-  <article class="max-w-2xl mx-auto">
+  <article class="relative max-w-2xl mx-auto">
     <!-- Back button -->
     <a
       href="/reading"
-      class="inline-flex items-center text-xs text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 mb-6 transition-colors"
+      class="inline-flex items-center text-xs text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 mb-6 transition-colors"
     >
       ← back to reading list
     </a>
@@ -73,11 +77,11 @@ const formattedDate = pubDate
     <!-- Header -->
     <header class="mb-8">
       <div class="flex items-center gap-2 mb-2">
-        <span class="text-[11px] font-mono uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
+        <span class="text-xs font-mono uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
           reading notes
         </span>
         <span class="text-neutral-300 dark:text-neutral-700">•</span>
-        <span class="text-[11px] font-mono uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
+        <span class="text-xs font-mono uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
           {type}
         </span>
       </div>
@@ -145,7 +149,7 @@ const formattedDate = pubDate
             class="inline-flex items-center gap-1 text-neutral-700 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-neutral-100 hover:underline shrink-0"
           >
             <span>source {type.toLowerCase()}</span>
-            <span class="text-neutral-400">↗</span>
+            <span class="text-neutral-400 dark:text-neutral-500">↗</span>
           </a>
         )}
       </div>
@@ -161,8 +165,10 @@ const formattedDate = pubDate
       />
     )}
 
+    <TableOfContents headings={headings} />
+
     <!-- Notes Content -->
-    <div class="prose prose-neutral dark:prose-invert max-w-none text-sm leading-relaxed">
+    <div class="prose prose-neutral dark:prose-invert max-w-none text-[15px] sm:text-base leading-relaxed">
       <slot />
     </div>
 
@@ -174,7 +180,7 @@ const formattedDate = pubDate
             href={`/reading/${prevPost.slug}`}
             class="p-3.5 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50/60 dark:bg-neutral-900/40 hover:border-neutral-400 dark:hover:border-neutral-600 transition-colors group"
           >
-            <span class="block text-[11px] font-mono uppercase tracking-wider text-neutral-400 dark:text-neutral-500 mb-1">
+            <span class="block text-xs font-mono uppercase tracking-wider text-neutral-500 dark:text-neutral-400 mb-1">
               ← Previous Part
             </span>
             <span class="text-sm font-medium text-neutral-800 dark:text-neutral-200 group-hover:text-neutral-900 dark:group-hover:text-neutral-100">
@@ -188,7 +194,7 @@ const formattedDate = pubDate
             href={`/reading/${nextPost.slug}`}
             class="p-3.5 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50/60 dark:bg-neutral-900/40 hover:border-neutral-400 dark:hover:border-neutral-600 transition-colors text-right group ml-auto w-full"
           >
-            <span class="block text-[11px] font-mono uppercase tracking-wider text-neutral-400 dark:text-neutral-500 mb-1">
+            <span class="block text-xs font-mono uppercase tracking-wider text-neutral-500 dark:text-neutral-400 mb-1">
               Next Part →
             </span>
             <span class="text-sm font-medium text-neutral-800 dark:text-neutral-200 group-hover:text-neutral-900 dark:group-hover:text-neutral-100">
@@ -200,7 +206,7 @@ const formattedDate = pubDate
     )}
 
     <!-- Note Footer -->
-    <footer class="mt-12 pt-6 border-t border-neutral-200 dark:border-neutral-800 text-xs font-mono text-neutral-500 flex justify-between items-center">
+    <footer class="mt-12 pt-6 border-t border-neutral-200 dark:border-neutral-800 text-xs font-mono text-neutral-500 dark:text-neutral-400 flex justify-between items-center">
       <a
         href="/reading"
         class="hover:text-neutral-900 dark:hover:text-neutral-100 transition-colors"

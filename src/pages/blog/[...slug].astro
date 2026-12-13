@@ -29,10 +29,11 @@ interface Props {
 }
 
 const { post, seriesPosts = [] } = Astro.props;
-const { Content } = await post.render();
+const { Content, headings } = await post.render();
 ---
 
 <BlogPostLayout
+  headings={headings}
   title={post.data.title}
   description={post.data.description}
   pubDate={post.data.pubDate}

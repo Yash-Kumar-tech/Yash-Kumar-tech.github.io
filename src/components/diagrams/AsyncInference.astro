@@ -1,0 +1,80 @@
+---
+/** Figure 4.4 — asynchronous inference: PolicyServer and RobotClient timelines. */
+import DiagramDefs from './DiagramDefs.astro';
+import Rich from './Rich.astro';
+const uid = 'asy';
+const ar = (t: string) => `url(#${uid}-arrow-${t})`;
+const SY = 130; // server lane y
+const CY = 290; // client lane y
+const X0 = 285; // first tick (chunk received)
+const DT = 36; // tick spacing (environment_dt)
+const tick = (i: number) => X0 + DT * i;
+const ticks = Array.from({ length: 19 }, (_, i) => tick(i));
+const xk = tick(6); // observation o_k sent
+const xr = tick(13); // chunk pi(o_k) received
+---
+<svg class="dg" viewBox="0 0 1000 450" role="img" aria-label="Asynchronous inference timeline with two lanes. The robot client sends the starting observation o_0 up to the policy server (1), and receives n actions pi of o_0. It then executes k actions, one per environment_dt tick, and sends a new observation o_k (2). While the server runs inference for inference_latency, the client keeps executing the remaining actions. The new chunk pi of o_k arrives (3), the client computes an aggregate queue of the two chunks, and starts acting with the updated queue at the next tick." xmlns="http://www.w3.org/2000/svg">
+  <title>Asynchronous inference</title>
+  <DiagramDefs uid={uid} />
+
+  <!-- lanes -->
+  <text class="dg-t dg-bold dg-mono dg-t-accent" x="14" y={SY + 5}>PolicyServer</text>
+  <text class="dg-t dg-bold dg-mono" x="14" y={CY + 5}>RobotClient</text>
+  <line class="dg-line-accent" x1="150" y1={SY} x2="970" y2={SY} marker-end={ar('accent')} style="stroke-width:2"></line>
+  <line class="dg-line" x1="150" y1={CY} x2="970" y2={CY} marker-end={ar('ink')} style="stroke-width:2"></line>
+  <text class="dg-t dg-math" style="font-size:19px" x="978" y={CY + 22} text-anchor="end">t</text>
+
+  <!-- client ticks -->
+  {ticks.map((x) => <line class="dg-line" x1={x} y1={CY - 7} x2={x} y2={CY + 7}></line>)}
+  <circle class="dg-fill-ink" cx="170" cy={CY} r="5"></circle>
+  <text class="dg-t dg-t-sm" x="170" y={CY + 28} text-anchor="middle">Starting state,</text>
+  <text class="dg-t dg-math" style="font-size:16px" x="170" y={CY + 46} text-anchor="middle"><Rich text="o_0" /></text>
+
+  <!-- environment_dt -->
+  <line class="dg-line" x1={tick(2) + 2} y1={CY - 24} x2={tick(3) - 2} y2={CY - 24} marker-start={ar('ink')} marker-end={ar('ink')}></line>
+  <text class="dg-t dg-t-sm dg-mono" x={(tick(2) + tick(3)) / 2} y={CY - 32} text-anchor="middle">environment_dt</text>
+
+  <!-- (1) initial inference -->
+  <line class="dg-line-warn" x1="205" y1={CY - 4} x2="205" y2={SY + 4} marker-end={ar('warn')} style="stroke-width:2.2"></line>
+  <text class="dg-t dg-t-warn dg-math" style="font-size:18px" x="196" y="215" text-anchor="end"><Rich text="o_0" /></text>
+  <line class="dg-line-warn" x1={X0} y1={SY + 4} x2={X0} y2={CY - 4} marker-end={ar('warn')} style="stroke-width:2.2"></line>
+  <text class="dg-t dg-t-warn dg-math" style="font-size:18px" x={X0 - 9} y="195" text-anchor="end"><Rich text="π(o_0)" /></text>
+  <circle class="dg-badge" cx="245" cy="215" r="11"></circle>
+  <text class="dg-t dg-t-sm dg-bold" x="245" y="220" text-anchor="middle">1</text>
+  <polyline class="dg-line-muted dg-dot dg-thin" points={`${X0},${CY + 8} ${X0},398`}></polyline>
+  <text class="dg-t dg-t-sm" x={X0 + 6} y="404">Receive n actions from</text>
+  <text class="dg-t dg-math" style="font-size:16px" x={X0 + 6} y="424"><Rich text="π(o_0)" /></text>
+
+  <!-- brace: k actions -->
+  <path class="dg-line-muted" d={`M ${X0},${CY + 16} Q ${X0},${CY + 28} ${X0 + 12},${CY + 28} L ${(X0 + xk) / 2 - 8},${CY + 28} Q ${(X0 + xk) / 2},${CY + 28} ${(X0 + xk) / 2},${CY + 36} Q ${(X0 + xk) / 2},${CY + 28} ${(X0 + xk) / 2 + 8},${CY + 28} L ${xk - 12},${CY + 28} Q ${xk},${CY + 28} ${xk},${CY + 16}`} fill="none"></path>
+  <text class="dg-t dg-t-sm" x={(X0 + xk) / 2 + 24} y={CY + 56} text-anchor="middle">Performs k ≤ n actions then</text>
+  <text class="dg-t dg-t-sm" x={(X0 + xk) / 2 + 24} y={CY + 74} text-anchor="middle"><Rich text="sends new observation, o_k" /></text>
+
+  <!-- (2) async request and inference latency -->
+  <line class="dg-line-warn" x1={xk} y1={CY - 4} x2={xk} y2={SY + 4} marker-end={ar('warn')} style="stroke-width:2.2"></line>
+  <text class="dg-t dg-t-warn dg-math" style="font-size:18px" x={xk - 9} y="215" text-anchor="end"><Rich text="o_k" /></text>
+  <circle class="dg-badge" cx={xk + 22} cy="215" r="11"></circle>
+  <text class="dg-t dg-t-sm dg-bold" x={xk + 22} y="220" text-anchor="middle">2</text>
+
+  <line class="dg-line-accent" x1={xk + 3} y1={SY - 22} x2={xr - 3} y2={SY - 22} marker-start={ar('accent')} marker-end={ar('accent')}></line>
+  <text class="dg-t dg-t-accent dg-t-sm dg-mono" x={(xk + xr) / 2} y={SY - 30} text-anchor="middle">inference_latency</text>
+  <text class="dg-t dg-t-sm" x={(xk + xr) / 2} y={SY - 70} text-anchor="middle">Runs the policy to obtain a chunk</text>
+  <text class="dg-t dg-t-sm" x={(xk + xr) / 2} y={SY - 52} text-anchor="middle"><Rich text="of n new actions, given o_k" /></text>
+  <text class="dg-t dg-t-muted dg-t-sm" x={(xk + xr) / 2} y={CY + 34} text-anchor="middle">meanwhile the client keeps</text>
+  <text class="dg-t dg-t-muted dg-t-sm" x={(xk + xr) / 2} y={CY + 52} text-anchor="middle"><Rich text="executing π(o_0)" /></text>
+
+  <!-- (3) chunk arrival and aggregation -->
+  <line class="dg-line-warn" x1={xr} y1={SY + 4} x2={xr} y2={CY - 4} marker-end={ar('warn')} style="stroke-width:2.2"></line>
+  <text class="dg-t dg-t-warn dg-math" style="font-size:18px" x={xr + 9} y="195"><Rich text="π(o_k)" /></text>
+  <circle class="dg-badge" cx={xr - 22} cy="215" r="11"></circle>
+  <text class="dg-t dg-t-sm dg-bold" x={xr - 22} y="220" text-anchor="middle">3</text>
+  <polyline class="dg-line-muted dg-dot dg-thin" points={`${xr},${CY + 8} ${xr},378`}></polyline>
+  <text class="dg-t dg-t-sm" x={xr + 6} y="384"><Rich text="Receive n actions from π(o_k)" /></text>
+  <text class="dg-t dg-t-sm" x={xr + 6} y="404">Computes an aggregate queue,</text>
+  <text class="dg-t dg-math" style="font-size:16px" x={xr + 6} y="424"><Rich text="f(π(o_0), π(o_k))" /></text>
+
+  <!-- next tick -->
+  <line class="dg-line-accent" x1={tick(14)} y1={CY - 8} x2={tick(14)} y2={CY - 46} marker-end={ar('accent')}></line>
+  <text class="dg-t dg-t-accent dg-t-sm" x={tick(14) + 8} y={CY - 52}>Starts acting with the</text>
+  <text class="dg-t dg-t-accent dg-t-sm" x={tick(14) + 8} y={CY - 34}>updated action queue</text>
+</svg>

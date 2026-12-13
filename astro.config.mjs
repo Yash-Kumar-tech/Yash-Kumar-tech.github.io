@@ -5,6 +5,7 @@ import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import { viteReadingPreprocessor } from './src/plugins/vite-preprocessor.mjs';
 import { rehypeReadingEnhancements } from './src/plugins/rehype-reading-enhancements.mjs';
+import { remarkAlgorithm } from './src/plugins/remark-algorithm.mjs';
 
 /**
  * Minimal keyword-based syntax highlighter theme (specifically tuned for Python, Rust, and C++)
@@ -90,12 +91,12 @@ export default defineConfig({
       applyBaseStyles: false,
     }),
     mdx({
-      remarkPlugins: [remarkMath],
+      remarkPlugins: [remarkMath, remarkAlgorithm],
       rehypePlugins: [rehypeKatex, rehypeReadingEnhancements],
     }),
   ],
   markdown: {
-    remarkPlugins: [remarkMath],
+    remarkPlugins: [remarkMath, remarkAlgorithm],
     rehypePlugins: [rehypeKatex, rehypeReadingEnhancements],
     shikiConfig: {
       theme: minimalKeywordTheme,

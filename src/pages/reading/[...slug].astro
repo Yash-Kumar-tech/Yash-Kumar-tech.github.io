@@ -37,10 +37,11 @@ interface Props {
 }
 
 const { entry, seriesPosts } = Astro.props;
-const { Content } = await entry.render();
+const { Content, headings } = await entry.render();
 ---
 
 <ReadingNoteLayout
+  headings={headings}
   title={entry.data.title}
   author={entry.data.author}
   status={entry.data.status}

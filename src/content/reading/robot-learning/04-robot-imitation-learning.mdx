@@ -1,0 +1,686 @@
+---
+title: "Part 4: Robot Imitation Learning"
+author: "Francesco Capuano, Caroline Pascal, Adil Zouitine, Thomas Wolf, Michel Aractingi"
+status: "Read"
+tags: ["Robotics", "Imitation Learning", "Diffusion", "LeRobot"]
+description: "Section 4 of Robot Learning: A Tutorial — VAEs, Diffusion Models, Flow Matching, ACT, Diffusion Policy, and optimized async inference."
+url: "https://arxiv.org/abs/2510.12403"
+year: 2025
+type: "Paper"
+pubDate: 2026-12-02
+series:
+  name: "Robot Learning: A Tutorial (LeRobot)"
+  order: 4
+---
+
+import Figure from '../../../components/diagrams/Figure.astro';
+import LatentVariableVae from '../../../components/diagrams/LatentVariableVae.astro';
+import ActOverview from '../../../components/diagrams/ActOverview.astro';
+import DiffusionPolicyArch from '../../../components/diagrams/DiffusionPolicyArch.astro';
+import AsyncInference from '../../../components/diagrams/AsyncInference.astro';
+
+Behavioral Cloning provides a natural platform to learn from real-world interactions without the need to design any reward function.
+By *learning-to-imitate*, autonomous systems naturally adhere to the objectives, preferences and success criteria implicitly encoded in the data, which reduces early stage exploratory failures and obviates hand-crafted reward shaping altogether. Generative models prove more effective than point-wise policies at dealing with multi-modal demonstration dataset.
+
+Formally, let $\mathcal{D} = \{\tau^{(i)}\}_{i=1}^N$ be a set of expert trajectories, with $\tau^{(i)}=\{(o_t^{(i)}, a_t^{(i)})\}_{t=0}^{T_i}$ representing the $i$-th length-$T_i$ trajectory in $\mathcal{D}$, $o_t\in\mathcal{O}$ denoting observations (e.g., images and proprioception altogether), and $a_t\in\mathcal{A}$ the expert actions. Typically, observations $o\in\mathcal{O}$ consist of both image and proprioceptive information, while actions $a\in\mathcal{A}$ represent control specifications for the robot to execute.
+
+Unlike RL, $\mathcal{D}$ here is a static offline dataset of reward-free expert trajectories rather than environment dynamics. Trajectories $\tau^{(i)}$ may also vary in length $T_i$, since human demonstrators often use multiple valid strategies to reach the same goal.
+
+Behavioral Cloning (BC) aims at producing synthetic behaviors by learning the mapping from observations to actions. It can be effectively tackled as a supervised learning problem, consisting of learning the (deterministic) mapping $f:\mathcal{O}\mapsto\mathcal{A}, a_t=f(o_t)$ by solving:
+$$
+\min_f \mathbb{E}_{(o_t, a_t) \sim p(\bullet)}\mathcal{L}(a_t, f(o_t))
+$$
+given an arbitrary risk function $\mathcal{L}:\mathcal{A}\times\mathcal{A}\mapsto\mathbb{R}, \mathcal{L}(a, a')$.
+
+Usually, the expert's joint observation-action distribution $p: \mathcal{O}\times\mathcal{A}\mapsto[0, 1]$ is assumed to be unknown, similar to a classical Supervised Learning framework. However, contrary to standard SL assumptions, the samples collected in $\mathcal{D}$ - realizations of the underlying $p$ - are *not* i.i.d., as expert demonstrations are collected sequentially in the form of trajectories. This can be partially mitigated by considering pairs in a non-sequential order - shuffling the samples in $\mathcal{D}$ - so that the expected risk under $p$ can be approximated using Monte Carlo (MC) estimates, although these estimates may in general be less accurate. Another strategy is to interleave BC with iterative data collection to aggregate multiple datasets, though we focus here on a single offline dataset $\mathcal{D}$.
+
+Despite the challenges of learning from non-i.i.d. data, the BC formulation presents several advantages in robotics:
+1. Training happens offline and naturally accommodates for expert, demonstration data, thereby severely limiting exploration risks by preventing the robot from performing dangerous actions altogether by anchoring action in imitation.
+2. Reward design is unnecessary in BC, as demonstrations already reflect human intent. The absence of rewards also prevents the risk of misalignment and specification gaming (*reward-hacking*), otherwise inherent in purely reward-based RL. 
+3. Since expert trajectories encode terminal conditions, success detection and resets are implicit in the dataset.
+4. Empirical evidence suggests the performance of BC scales naturally with growing corpora of demonstrations collected across tasks, embodiments and environments.
+
+Nonetheless, BC can, in principle, only reproduce behaviors that are at best as good as those of the demonstrator and therefore offers no remedy for the suboptimal decisions that humans may enact. This is particularly problematic in sequential decision-making tasks where expert demonstrations are scarce - either because data collection is costly or because human performance is inherently suboptimal. Yet, many robotics applications still benefit from relatively inexpensive pipelines for collecting high-quality human-generated trajectories.
+
+While conceptually elegant, *point-estimate policies* $f: \mathcal{O}\mapsto\mathcal{A}$ have been observed to suffer from:
+1. compounding errors and 
+2. poor fit to multimodal distributions. 
+
+In addition to sequentiality in $\mathcal{D}$, compounding errors due to *covariate shift* can also prove catastrophic, as even small $\epsilon$-prediction errors $0\lt||f(o_t)-a_t||\leq\epsilon$ can quickly drive the policy into out-of-distribution states, leading to less reliable predictions and thus compounding errors. Moreover, point-estimate policies typically fail to learn multimodal targets, which are very common in human demonstrations solving real-world robotics problems, as multiple trajectories can be equally as good towards the accomplishment of a goal. In particular, unimodal regressors tend to average across modes, yielding indecisive or even unsafe commands.
+
+## 4.1 Generative Models (VAEs, Diffusion, Flow Matching)
+Generative models (GMs) aim to learn the stochastic process underlying the very generation of the data collected, and usually do so by fitting a probability distribution that approximates the unknown *data distribution* $p$. In keeping with the GM literature $p(x)\leftarrow\mathbb{P}(x), x\sim p$. In the case of BC, the unknown data distribution $p$ may represent the expert's joint distribution over $(o, a)$-pairs. Thus, given a finite set of $N$ pairs $\mathcal{D} = \{(o, a)_i\}_{i=0}^N$ available as an imitation learning target (and thus assumed to be i.i.d.), GMs seek to learn a *parametric distribution* $p_\theta(o, a)$ such that: (1) new samples $(o, a)\sim p_\theta(\bullet)$ resemble those stored in $\mathcal{D}$, and (2) high likelihood is assigned to the observed regions of the *unobservable* $p$. Likelihood-based learning provides a principled training objective to achieve both goals and is thus extensively used in GMs.
+
+### 4.1.1 Variational Auto-Encoders
+A common inductive bias used in GM posits samples $(o, a)$ are influenced from an unobservable latent variable $z\in Z$ giving:
+$$
+p(o, a)=\int_{\operatorname{supp}(Z)}p(o, a|z)p(z)
+$$
+In the case of observation-action pairs $(o, a)$ for a robotics application, $z$ could be interpreted as some high level representation of the underlying task being performed by the human demonstrator. In such a case, treating $p(o, a)$ as a marginalization over $\operatorname{supp}(Z)$ of the complete joint distribution $p(o, a, z)$ natively captures the effect different tasks have on the likelihood of observation-action pairs. While the latent space $Z$ typically has a much richer structure than the set of all actual tasks performed, the equation above still provides a good framework to learn a joint distribution conditioned on unobservable yet relevant factors. 
+
+<Figure number="4.1" caption="(A) The latent variable model in a robotics application regulates influence between observed (o, a) variables and an unobservable latent variable. (B) VAEs approximate exact latent variable models by means of variational inference.">
+  <LatentVariableVae />
+</Figure>
+
+The figure above represents this latent-variable framework in the context of a robotics application: the true, $z$-conditioned generative process assigns likelihood $p((o, a)|z)$ to the single $(o, a)$-pair. Using Bayes' theorem, we can reconstruct the posterior distribution on $\operatorname{supp}(Z)$, $q_\theta(z|o, a)$ from the likelihood $p_\theta(o, a|z)$, prior $p_\theta(z)$ and evidence $p_\theta(o, a)$. VAEs approximate the latent variable model presented in the integral equation using an approximate posterior $q_\phi(z|o, a)$ while regressing parameters for a parametric likelihood, $p_\theta(o, a|z)$.
+
+Given a dataset $\mathcal{D}$ consisting of $N$ i.i.d. observation-action pairs, the log-likelihood of all datapoints under $\theta$ (in Bayesian terms, the evidence $p_\theta(\mathcal{D})$) can be written as:
+$$
+\begin{aligned}
+\log p_\theta(\mathcal{D}) &= \log \sum_{i=0}^N p_\theta((o, a)_i) \\
+&= \log \sum_{i=0}^N \int_{\operatorname{supp}(Z)} p_\theta((o, a)_i|z)p(z) \\
+&= \log \sum_{i=0}^N \int_{\operatorname{supp}(Z)} \frac{q_\theta(z|(o, a)_i)}{q_\theta(z|(o, a)_i)} \cdot p_\theta((o, a)_i|z)p(z) \\
+&= \log \sum_{i=0}^N \mathbb{E}_{z\sim q_\theta(\bullet|(o, a)_i)}\left[\frac{p(z)}{q_\theta(z|(o, a)_i)} \cdot p_\theta((o, a)_i|z)\right],
+\end{aligned}
+$$
+
+In the special case where the distributions are assumed to be tractable, $p_\theta(\mathcal{D})$ is usually tractable too and $\max_\theta\log p_\theta(\mathcal{D})$ provides a natural target for (point-wise) inferring the unknown parameters $\theta$ of the generative model. However, it is rarely tractable when the distribution $p$ is modeled with approximators such as neural networks, especially for high-dimensional, unstructured data.
+
+\cite{kingma2013auto} presented two major contributions to learn complex latent-variable GMs from unstructured data, proposing: (1) a tractable, variational lower-bound to the above equation as an optimization target to jointly learn likelihood and posterior and (2) using high-capacity function approximators to model the likelihood $p_\theta(o, a|z)$ and (approximate) posterior distribution $q_\phi(z|o, a)\approx q_\theta(z|o, a)$
+
+In particular, the lower bound (ELBO) can be derived using Jensen's inequality ($\log\mathbb{E}[\bullet] \geq \mathbb{E}[\log(\bullet)]$), giving:
+$$
+\begin{aligned}
+\log p_\theta(\mathcal{D})&\geq\sum_{i=0}^N\left(\mathbb{E}_{z\sim q_\theta(\bullet|(o, a)_i)}[\log p_\theta((o, a)_i|z)]+\mathbb{E}_{z\sim q_\theta(\bullet|(o, a)_i)}\left[\log\left(\frac{p(z)}{q_\theta(z|(o, a)_i)}\right)\right]\right) \\
+&=\sum_{i=0}^N(\mathbb{E}_{z\sim q_\theta(\bullet|(o, a)_i)}[\log p_\theta((o, a)_i|z)] - D_{KL}[q_\theta(z|(o, a)_i)||p(z)])
+\end{aligned}
+$$
+The true, generally intractable, posterior $q_\theta(z|o, a)$ prevents computing both the expectation and KL divergence terms and therefore \cite{kingma2013auto} propose deriving ELBO using an approximate posterior $q_\phi(z|o, a)$, resulting in the final, tractable, ELBO objective:
+$$
+\operatorname{ELBO}_\mathcal{D}(\theta, \phi)=\sum_{i=0}^N\left(\mathbb{E}_{z\sim q_\phi(\bullet|(o, a)_i)}[\log p_\theta((o, a)_i|z)] - D_{KL}[q_\phi(z|(o, a)_i)||p(z)]\right)
+$$
+From Jensen's inequality, maximizing ELBO results in maximizing the log-likelihood of the data too, thus providing a natural, tractable optimization target. Indeed, expectations can be estimated using MC estimates from the learned distributions, while the KL-divergence term can typically be computed in closed-form by (1) modeling $q_\phi$ as a Gaussian $q_\phi(z|o, a)=\mathcal{N}(\mu_\phi(o, a), \Sigma_\phi(o, a))$ with learned mean vector $\mu_\phi(o, a)$ and learned variance-covariance matrix $\Sigma_\phi(o, a)$ and (2) imposing a standard Gaussian prior on the latent space, $p(z) = \mathcal{N}(\bold{0, I})$
+
+An intuitive explanation of the learning dynamics of VAEs can be given considering the equivalent case of minimizing the negative ELBO, which admits the particularly interpretable factorization (considering, without loss of generality, only one $(o, a)\sim\mathcal{D}$):
+$$
+\begin{aligned}
+\min_{\theta,\phi} -\operatorname{ELBO}_{(o, a)\sim\mathcal{D}}(\theta, \phi) &=\min_{\theta, \phi}\bold{L^\text{rec}}(\theta)+\bold{L^\text{reg}}(\phi) \\
+\bold{L^\text{rec}}(\theta) &= -\mathbb{E}_{z\sim q_\phi(\bullet|o, a)}[\log p_\theta(o, a|z)] \\
+\bold{L^\text{reg}}(\phi) &= D_{KL}[q_\phi(z|o, a)||p(z)]
+\end{aligned}
+$$
+For any given $(o, a)$ pair, the expected value term for $\bold{L^\text{rec}}$ is typically computed via MC estimates, resulting in:
+$$
+-\mathbb{E}_{z\sim q_\phi(\bullet|o, a)}[\log p_\theta(o, a|z)]=\bold{L^\text{rec}}\approx-\frac{1}{n}\sum_{i=0}^n\log p_\theta(o, a|z_i)
+$$
+Assuming $p_\theta(o, a|z)$ to be parametrized with an isotropic Gaussian distribution with mean $\mu_\theta(z)\in\mathbb{R}^d$ and variance $\sigma^2$, the log-likelihood thus simplifies to:
+$$
+\log p(o, a|z_i)=-\frac{1}{2\sigma^2}||(o, a)-\mu_\theta(z_i)||_2^2-\frac{d}{2}\log(2\pi\sigma^2)\Rightarrow\bold{L^\text{rec}}\approx\frac{1}{n}\sum_{i=0}^n||(o, a)-\mu_\theta(z_i)||_2^2
+$$
+In practice, it is common to approximate the learned likelihood $p_\theta(o, a|z)$ with a parametric distribution (e.g., Gaussian) whose parameters are given by a learned coefficient vector derived from $\mu_\theta(z)\sim p(\bullet)$. Under this formulation, learning a VAE amounts to (1) reconstructing the examples in $\mathcal{D}$ by minimizing the reconstruction loss $\bold{L^\text{rec}}$ - a standard supervised learning objective for regression - while (2) regularizing the latent representation by minimizing $\bold{L^\text{reg}}$. The latter enforces information compression, since with the common prior choice $p(z)=\mathcal{N}(\bold{0, I})$, the regularizer constrains the posterior and thereby limits the expressivity of $q_\phi(z|o, a)$.
+
+### 4.1.2 Diffusion Models
+VAEs approximate $p(o, a)\approx\int_Z p(z)p_\theta(o, a|z)$ using a single latent variable, jointly learning the likelihood $p_\theta$ and approximate posterior $q_\phi$ to sample $z$ and decode it in one step. Diffusion Models (DMs) extend variational inference to a hierarchy of latent variables $z_1, \dots, z_T$ that influence each other and $(o, a)$ through piece-wise Markovian interactions:
+$$
+p(\underbrace{o, a}_{=z_0})=\int_{\operatorname{supp}{(Z_1)}}...\int_{\operatorname{supp}{(Z_T)}}p(z_0, z_1, ..., z_T)
+$$
+$$
+p(z_0, z_1, ..., z_T)=p(z_T)\prod_{t=1}^Tp(z_{t-1}|z_t)
+$$
+where we explicitly show the marginalization over the multiple latents in the first equation and used the law of conditional probability and Markov property in the second. Also, for ease of notation, observation-action pairs $o, a$ will be referred to as $z_0$.
+
+Similar to VAEs, it is generally not possible to assign an exact interpretation to the latent variables. Nevertheless, a reasonable application-driven intuition is that Hierarchical Markov Latent Variable (HMLV) models, by capturing hierarchical and decoupled interactions among latent variables, can reflect the different resolutions at which conditioning factors intervene. E.g., in a robotics setting, we might naturally distinguish between high-level trajectory planning (higher up in the hierarchy, $t\rightarrow T$) and fine-grained motion adjustments (closer to empirical observations, $t\rightarrow0$). In that, HMLV models thus provide a framework to perform variational inference via multiple, sequential sampling steps from different higher level distributions instead of approximating the generative process with a single-latent variable model. DMs are a particular instantiation of HMLV models for which the posterior is fixed to $q(z_t|z_{t-1})=\mathcal{N}(z_{t-1}\sqrt{1-\beta_t}, \beta_t\bold{I})$, for a given $\beta_t\in\mathbb{R}^+$. In practice, $\beta_t$ is used to iteratively reduce the signal-to-noise ratio along the latents hierarchy, similar to how a diffusion process influences the information of a physical system.
+
+Unlike VAEs, the simple prior $p(z_T)$ carries no information about the data $z_0\equiv(o, a)$, and the forward posterior $q(z_t|z_{t-1})$ is fixed rather than learned. All modeling capacity instead goes into the reverse transitions $p_\theta(z_{t-1}|z_t)$, which transform pure noise into high-likelihood samples under $p(o, a)$ - a process called denoising.
+
+Under such a model, the log-likelihood of an arbitrary $z_0$ can be expressed as:
+$$
+\begin{aligned}
+\log p_\theta(z_0) &= \log \int_{\operatorname{supp}(Z_1)\times\operatorname{supp}(Z_2)\times\cdots\times\operatorname{supp}(Z_T)} p_\theta(\underbrace{z_0, z_1, z_2, \dots, z_T}_{z_{0:T}}) && \\
+&= \log \int_{\operatorname{supp}(Z_{1:T})} \frac{p_\theta(z_{0:T}) \cdot q(z_{1:T}|z_0)}{q(z_{1:T}|z_0)} && \quad \text{(multiply by } \tfrac{q(z_{1:T}|z_0)}{q(z_{1:T}|z_0)}\text{)} \\
+&= \log \mathbb{E}_{z_{1:T}\sim q(\bullet|z_0)}\left[\frac{p_\theta(z_{0:T})}{q(z_{1:T}|z_0)}\right] && \\
+&\ge \mathbb{E}_{z_{1:T}\sim q(\bullet|z_0)}\left[\log \frac{p_\theta(z_{0:T})}{q(z_{1:T}|z_0)}\right] && \quad \text{(Jensen's inequality)} \\
+&= \mathbb{E}_{z_{1:T}\sim q(\bullet|z_0)}\left[\log \frac{p(z_T)\prod_{t=1}^T p_\theta(z_{t-1}|z_t)}{\prod_{t=1}^T q(z_t|z_{t-1})}\right] && \quad \text{(law of conditional probability)} \\
+&= \mathbb{E}_{z_{1:T}\sim q(\bullet|z_0)}\left[\log \frac{p(z_T)\cdot p_\theta(z_0|z_1)\prod_{t=2}^T p_\theta(z_{t-1}|z_t)}{q(z_T|z_{T-1})\prod_{t=1}^{T-1} q(z_t|z_{t-1})}\right] && \quad \text{(step product bounds)} \\
+&= \mathbb{E}_{z_{1:T}\sim q(\bullet|z_0)}\left[\log \frac{p(z_T)\cdot p_\theta(z_0|z_1)\prod_{t=1}^{T-1} p_\theta(z_t|z_{t+1})}{q(z_T|z_{T-1})\prod_{t=1}^{T-1} q(z_t|z_{t-1})}\right] && \quad \text{(reindex product terms)} \\
+&= \mathbb{E}_{z_{1:T}\sim q(\bullet|z_0)}\left[\log \frac{p(z_T)\cdot p_\theta(z_0|z_1)}{q(z_T|z_{T-1})}\right] + \mathbb{E}_{z_{1:T}\sim q(\bullet|z_0)}\left[\log \prod_{t=1}^{T-1} \frac{p_\theta(z_t|z_{t+1})}{q(z_t|z_{t-1})}\right] && \\
+&= \mathbb{E}_{z_{1:T}\sim q(\bullet|z_0)}\left[\log p_\theta(z_0|z_1)\right] + \mathbb{E}_{z_{1:T}\sim q(\bullet|z_0)}\left[\log \frac{p(z_T)}{q(z_T|z_{T-1})}\right] && \\
+&\quad + \sum_{t=1}^{T-1} \mathbb{E}_{z_{1:T}\sim q(\bullet|z_0)}\left[\log \frac{p_\theta(z_t|z_{t+1})}{q(z_t|z_{t-1})}\right] && \\
+&= \mathbb{E}_{z_1\sim q(\bullet|z_0)}\left[\log p_\theta(z_0|z_1)\right] + \mathbb{E}_{z_{T-1:T}\sim q(\bullet|z_0)}\left[\log \frac{p(z_T)}{q(z_T|z_{T-1})}\right] && \\
+&\quad + \sum_{t=1}^{T-1} \mathbb{E}_{z_{t-1:t+1}\sim q(\bullet|z_0)}\left[\log \frac{p_\theta(z_t|z_{t+1})}{q(z_t|z_{t-1})}\right] && \quad \text{(drop unused variables)} \\
+&= \mathbb{E}_{z_1\sim q(\bullet|z_0)}\log p_\theta(z_0|z_1) - \mathbb{E}_{z_{T-1}\sim q(\bullet|z_0)}\left[\mathrm{D_{KL}}(q(z_T|z_{T-1}) \| p(z_T))\right] && \\
+&\quad - \sum_{t=1}^{T-1} \mathbb{E}_{(z_{t-1}, z_{t+1})\sim q(\bullet|z_0)}\left[\mathrm{D_{KL}}(q(z_t|z_{t-1}) \| p_\theta(z_t|z_{t+1}))\right], && \quad \text{(definition of KL-divergence)}
+\end{aligned}
+$$
+\cite{ho2020denoising} adopt a fixed, isotropic Gaussian posterior in the form of $q(z_t|z_{t-1})=\mathcal{N}(\sqrt{1-\beta_t}z_{t-1},\beta_t\bold{I})$. The choice of adopting Gaussians has major implications on the generative process modeled. Under the (mild) assumption that the variance is sufficiently small $\beta_t\leq\eta, \eta\in\mathbb{R}^+$, it can be proved that the likelihood $p(z_{t-1}|z_t)$ is Gaussian as well, which allows for the particularly convenient parametrization of the approximate likelihood $p_\theta(z_{t-1}|z_t)=\mathcal{N}(\mu_\theta(z_t, t),\Sigma_\theta(z_t, t)), t\in[1,T]$, as well as for closed-form tractability of the KL-divergence terms. Further, the posterior's structure also enables the analytical description of the distribution of the $t^th$ latent variable $q(z_t|z_0)=\mathcal{N}(\sqrt{\bar{\alpha}_t}z_0, (1-\bar{\alpha}_t)\bold{I})$, with $\alpha_t=1-\beta_t, \bar{\alpha}_t=\prod_{k=1}^t\alpha_k$, conveniently preventing iterative posterior sampling. It follows:
+$$
+\nabla_\theta\log p_\theta(z_0)=\mathbb{E}_{z_1\sim q(\bullet|z_0)}\nabla_\theta\log p_\theta(z_0|z_1)-\sum_{t=1}^{T-1}\mathbb{E}_{z_{t-1}, z_{t+1}\sim q(\bullet|z_0)}\nabla_\theta D_\text{KL}\left(q(z_t|z_{t-1})||p_\theta(z_t|z_{t+1})\right)
+$$
+Here, the former term is equivalent to the reconstruction term and the latter term can be obtained in closed form.
+
+In addition to the mathematical tractability of the equation, adopting Gaussian posteriors allows for a particularly intuitive interpretation of the training dynamics of DMs. As the hierarchical latents are repeatedly corrupted by applying increasingly more Gaussian noise, they progressively lose information about the original (unknown) sample $z_0$, converging towards a standard Gaussian which eventually contains no information at all. Comparing the diffused samples to the original data points, we can derive an estimate of the total displacement induced by the diffusion process and under the assumption that the likelihood of the total diffused samples is low under the original unknown data distribution, we can effectively approximate the unknown distribution by learning to reverse such displacement. This allows us to write a simplified training objective:
+$$
+\mathcal{L}(\theta)=\mathbb{E}_{t, z_0, \epsilon}\left[||\epsilon-\epsilon_\theta(\sqrt{\bar{\alpha}_t}z_0+\epsilon\sqrt{1-\bar{\alpha}_t}, t)||^2\right], t\sim\mathcal{U}(\{1, ..., T\}), z_0\sim\mathcal{D}, \epsilon\sim\mathcal{N}(\bold{0, I})
+$$
+In this simplified (minimization) objective, rather than maximizing $p_\theta$ directly, the parameters $\theta$ of the pairwise likelihood $p_\theta(z_{t-1}|z_t)$ are adjusted to predict the total displacement $\epsilon$ for a randomly long ($t\sim\mathcal{U}(\{1, ..., T\})$) diffusion process starting from a sample of the target distribution.
+
+By learning the total displacement from a generally uninformative corrupted sample obtained by corrupting a sample from an unknown distribution \cite{ho2020denoising} show that we can approximate the underlying distribution by reversing the displacement (denoising samples). Under the hypothesis that real-world data belongs to a single, higher-dimensional manifold (Manifold Hypothesis), it can be shown that diffusion learns the gradient of a distance function from any off-point manifold (e.g., perturbed, uninformative samples) and the data manifold itself. Following this gradient - i.e., denoising a sample from an uninformative distribution - corresponds to projecting back into the manifold, yielding a procedure to sample from unknown distributions by means of Euclidean projection. Under the assumption that $p_\theta(z_{t-1}|z_t)$ is Gaussian, sampling $z_{t-1}\sim p_\theta(\bullet|z_t)$ corresponds to computing:
+$$
+z_{t-1}=\frac{1}{\sqrt\alpha_t}\left(z_t-\frac{\beta_t}{\sqrt{1-\bar{\alpha}_t}}\epsilon_\theta(z_t, t)\right)+\sigma_t\epsilon, \epsilon\sim\mathcal{N}(\bold{0, I}),
+$$
+thus showing that the lower-level latent variables in a DM can be obtained by iteratively removing noise from the one-step higher order variable, using the noise regressor $\epsilon_\theta(z_t, t)$ learned by minimizing the simplified training objective.
+
+### 4.1.3 Flow Matching
+Flow Matching (FM) extends DMs to the general case of arbitrary likelihood and posteriors and in this defines a superseding class of GMs providing a unified framework for learning continuous transformation between distributions, encompassing and generalizing DMs. Instead of a stochastic, discrete, multi-step denoising process, FM aims to learn a deterministic, continuous, differentiable flow $\psi: [0, 1]\times Z\mapsto Z$, formalized starting from a (possibly time-dependent) vector field $v: [0, 1]\times Z\mapsto Z$ transporting over time samples from a simple prior distribution $p_0$ - e.g., a standard Gaussian - to a more complex, typically unknown data distribution $p_1$. In this, FM accommodates arbitrary intermediate distributions, breaking free from the particular case where posterior and likelihood are exclusively Gaussians. Note also how FM models time $t\in[0, 1]$ to be varying continuously while moving away from an easy-to-sample distribution $p_0$ towards the unknown data-distribution $p_1$. This results in a continuous (and deterministic) trajectory at inference, which is in practice more efficient compared to following stochastic paths like in DMs. 
+
+Formally, FM can be fully characterized by an ordinary differential equation (ODE) relating instantaneous variations of flows with the underlying vector field, and hence providing complete trajectories over the distributions' support when integrating over time,
+$$
+\frac{d}{dt}\psi(t, z) = v(t, \psi(t, z)) \\
+\psi(0, z) = z
+$$
+In practice, flow models learn to approximate these dynamics by estimating a vector field $v$ that matches the true, unknown $u$, so that the induced flow $\psi$ can approximate the ideal trajectories $\psi^*$.
+
+The introductory work on FM showed how DMs can be seen as a specific instance of FM where the conditional target vector field $v$ learned by the noise regressor $\epsilon_\theta$ corresponds to:
+$$
+u(t, z|z_0)=\frac{\frac{d}{dt}\alpha(1-t)}{1-(\alpha(1-t))^2}(\alpha(1-t)z-z_0), \alpha(t)=e^{-\frac{1}{2}\int_0^t\beta(s)ds}, \forall z_0\in\mathcal{D}
+$$
+Conditional vector fields are defined not only over their argument $z$ and time $t$, but also vary with respect to an auxiliary variable $z_0$, thereby extending the standard notion of a vector field to incorporate additional conditioning.
+
+**Note:** the traditional discrete-time noise-scheduler $\{\beta_t\}_{t=0}^T$ is now generalized to a continuous map $\beta: [0, 1]\mapsto\mathbb{R}^+$.
+
+Crucially, it is proven that by exclusively optimizing the vector field for individual data points $z_0\in\mathcal{D}$, we also retrieve the optimal flow to morph the entire support of the initial distribution $p_0$ into $p_1$ s.t. $\mathcal{D}\sim p_1$.
+
+While the noising schedule of DMs results in a stochastic process resembling a random (Brownian) walk, FM allows for more general - potentially, deterministic - likelihood and posterior parametrization. 
+
+**Definition:** Probability Path: In the DM literature, the likelihood and posterior probability densities defined along a HMLV model are typically referred to as a probability path, where the distributions for successive adjacent transitions in the HMLV model are related by the (normalized) flow between them.
+
+This flexibility is a key advantage over DMs, opening up the possibility of learning more efficient paths. 
+
+FMs can be applied to generative modeling by learning a vector field regressor $v_\theta(z, t)$ to approximate a given target vector field $u(t, z)$. Beyond the DM-specific $u(t, z)$, the target vector field can be chosen to induce an arbitrary mass displacement or fixed via Optimal Transport (OT).
+
+Given a sample from the data distribution $z_1\sim p_1$ and a sample from an easy-to-sample prior $z_0\sim p_0$, Conditional FM (CFM) defines a simple path between them using *linear interpolation* between samples $z_t=(1-t)z_0+tz_1$, which in turn results in the target vector field $u(t, z_t)=z_1-z_0$. FM models can then be trained with a simple regression objective defined as:
+$$
+\mathcal{L}(\theta)=\mathbb{E}_{t, z_0, z_1}[||v_\theta((1-t)z_0+tz_1, t)-(z_1-z_0)||^2], t\sim\mathcal{U}([0, 1])
+$$
+where $z_0\sim p_0(\bullet)$ and $z_1\sim p_1(\bullet)$. The objective here directly regresses the learned vector field onto the simple, straight path connecting a point from the prior and a point from the data, providing a simulation-free training procedure that is both stable and efficient. At inference time, samples are generated by starting with $z_0\sim p_0$ and iteratively refined according to $\frac{dz}{dt}=v_\theta(z_t, t)$ for $t\in[0, 1]$ - an operation that can be numerically carried out with standard ODE solvers, often via forward-Euler integration over tens of steps.
+
+## 4.2 Action Chunking with Transformers (ACT)
+In Action Chunking with Transformers (ACT), \cite{zhao2023learning} apply VAEs to offline trajectory learning and introduce action chunking to mitigate compounding errors in BC. Inspired by how humans plan sequences of actions $a_{t:t+H_a}$ rather than isolated steps $a_t$, they train a Transformer-based Conditional VAE (CVAE) to generate multi-step action chunks directly from demonstrations.
+
+Conditional VAEs extend standard VAEs by conditioning latent-prior sampling on an observed context, modeling one-to-many relationships between latents and actions. Instead of modeling the full joint $p_\theta(o, a)$—where recovering the conditional $p_\theta(a|o)=\frac{p_\theta(o, a)}{\int_\mathcal{A}p_\theta(o, a)}$ requires an intractable integral in the denominator—ACT models the conditional policy distribution $p(a|o)$ directly.
+
+When learning from demonstrations, adopting CVAEs results in a slight modification to the VAE objective, which is adapted to:
+$$
+\operatorname{ELBO}_\mathcal{D}(\theta, \phi,\omega)=\sum_{i=0}^N(\mathbb{E}_{z\sim q_\phi(\bullet|o_i, a_i)}[\log p_\theta(a_i|z, o_i)]-D_\text{KL}[q_\phi(z|o_i, a_i)||p_\omega(z|o_i)])
+$$
+A new set of parameters $\omega$ is also learned for the prior distribution in the latent space. This enables conditioning latent-space sampling (and thus reconstruction) during training (and inference too). Further, ACT is trained as a $\beta$-CVAE, weighting the KL regularization term with a hyperparameter $\beta\in\mathbb{R}^+$ regulating the information condensed in the latent space, where higher $\beta$ results in a less expressive latent space. 
+
+\cite{zhao2023learning} also ablated using a GM to learn from human demonstrations compared to a simpler supervised objective, $\mathcal{L}_1(a, a')=\|a-a'\|_1$. They found the performance of these 2 approaches to be comparable when learning from scripted demonstrations. That is, when learning from data collected rolling out a predetermined set of commands $[q_0^c, q_1^c, ...]$, GM did not prove competitive compared to standard supervised learning. However, when learning from human demonstrations - i.e., from data collected executing commands coming from a human controller $[q_0^h, q_1^h, ...]$, they found performance (measured as success rate on a downstream task) to be severely hindered from adopting a standard supervised learning objective compared to a richer, potentially more complex to learn variational objective. The result of such ablation reflects the multimodal nature of human demonstrations data. They also ablate the action chunking paradigm, reporting significant performance gains deriving from using action chunking (1% vs 44% success rate). To avoid purely open-loop execution, ACT runs inference at every timestep $t$ and aggregates overlapping action chunks with an EMA.
+
+<Figure number="4.2" caption="Action Chunking with Transformers (ACT), as in Zhao et al. (2023). ACT introduces an action chunking paradigm to cope with high-dimensional multi-modal demonstration data, and a transformer-based CVAE architecture.">
+  <ActOverview />
+</Figure>
+
+In ACT, inference for a given observation $o\in\mathcal{O}$ could be performed by (1) defining a prior $p_\omega(z|o)$ for the latent variable $z$ and (2) decoding an action chunk from a sampled latent $z\sim p_\omega(\bullet|o)$, similar to how sampling from standard VAEs takes place, with the exception that vanilla VAEs typically pose $p(z|o)\equiv p(z)\sim\mathcal{N}(\bold{0, I})$ and thus skip (1).
+
+However, the authors claim that using a deterministic procedure to sample $z$ benefits policy evaluation, and thus avoid using the conditional prior at all at inference time, effectively using the CVAE framework exclusively to train a more expressive decoder. At test time, they propose simply using $z = \bold{0}$ as the conditional prior on $z$ used in training is set to be a standard Gaussian. Further, conditioning on the observation $o$ is achieved through explicitly feeding proprioceptive and visual observations to the decoder $p_\theta(a|z, o)$ at test time. If at inference $z$ is sampled from a standard Gaussian, during training $z$ is sampled from an approximate posterior distribution $q_\phi(z|o, a)$, which, however, disregards image observations and exclusively uses proprioceptive states to form $o$ for efficiency reasons. 
+
+Below, we configure an `ACTPolicy` on a `LeRobotDataset` with temporal `delta_timestamps` for action chunking, train it, and push the checkpoint and processors to the Hub.
+
+#### Code 1. Training ACT
+```python
+from pathlib import Path
+
+import torch
+
+from lerobot.configs.types import FeatureType
+from lerobot.datasets.lerobot_dataset import LeRobotDataset, LeRobotDatasetMetadata
+from lerobot.datasets.utils import dataset_to_policy_features
+from lerobot.policies.act.configuration_act import ACTConfig
+from lerobot.policies.act.modeling_act import ACTPolicy
+from lerobot.policies.factory import make_pre_post_processors
+
+def makeDeltaTimestamps(deltaIndices: list[int] | None, fps: int) -> list[float]:
+  if deltaIndices is None:
+    return [0]
+  
+  return [i / fps for i in deltaIndices]
+
+outputDirectory = Path("/outputs/robotLearningTutorial/act")
+outputDirectory.mkdir(parents = True, exist_ok = True)
+
+device = torch.device("cuda")
+
+datasetId = "lerobot/svla_so101_pickplace"
+HF_USER = ... # HF Username
+
+# Specify the inputs the model will be expecting and the outputs it will produce
+datasetMetadata = LeRobotDatasetMetadata(datasetId)
+features = dataset_to_policy_features(datasetMetadata.features)
+
+outputFeatures = {key: ft for key, ft in features.items() if ft.type is FeatureType.ACTION}
+inputFeatures = {key: ft for key, ft in features.items() if key not in outputFeatures}
+
+cfg = ACTConfig(input_features = inputFeatures, output_features = outputFeatures)
+policy = ACTPolicy(cfg)
+preprocessor, postprocessor = make_pre_post_processors(
+  cfg,
+  dataset_stats = datasetMetadata.stats
+)
+
+policy.train()
+policy.to(device)
+
+# ACT expects a given number of actions as target to perform Action Chunking
+deltaTimestamps = {
+  "action": makeDeltaTimestamps(cfg.action_delta_indices, datasetMetadata.fps),
+}
+
+# Add image features if present
+deltaTimestamps |= {
+  k: makeDeltaTimestamps(cfg.observation_delta_indices, datasetMetadata.fps)
+  for k in cfg.image_features
+}
+
+# Instantiate the dataset
+dataset = LeRobotDataset(datasetId, delta_timestamps = deltaTimestamps)
+
+# Create the optimizer and dataloader for offline training
+optimizer = cfg.get_optimizer_preset().build(policy.parameters())
+batchSize = 32
+dataloader = torch.utils.data.DataLoader(
+  dataset,
+  batch_size = batchSize,
+  shuffle = True,
+  pin_memory = device.type != 'cpu',
+  drop_last = True,
+)
+
+# Number of training steps and logging frequency
+trainingSteps, logFreq = 1, 1
+
+# Training loop
+step, done = 0, False
+while not done:
+  for batch in dataloader:
+    batch = preprocessor(batch)
+    loss, _ = policy.forward(batch)
+    loss.backward()
+    optimizer.step()
+    optimizer.zero_grad()
+
+    if step % logFreq == 0:
+      print(f"Step: {step} Loss: {loss.item():.3f}")
+    step += 1
+    if step >= trainingSteps:
+      done = True
+      break
+
+# Save policy checkpoint alongside the pre/post processors
+policy.save_pretrained(outputDirectory)
+preprocessor.save_pretrained(outputDirectory)
+postprocessor.save_pretrained(outputDirectory)
+
+# Save all assets to HF Hub
+policy.push_to_hub(f"{HF_USER}/act_example_model")
+preprocessor.push_to_hub(f"{HF_USER}/act_example_pipeline")
+postprocessor.push_to_hub(f"{HF_USER}/act_example_pipeline")
+```
+
+Once trained, the saved `ACTPolicy` and its pre/post-processors can be loaded to run closed-loop chunked inference on a physical `SO100Follower` robot.
+
+#### Code 2. Using ACT
+```python
+import torch
+
+from lerobot.cameras.opencv.configuration_opencv import OpenCVCameraConfig
+from lerobot.datasets.lerobot_dataset import LeRobotDatasetMetadata
+from lerobot.policies.act.modeling_act import ACTPolicy
+from lerobot.policies.factory import make_pre_post_processors
+from lerobot.policies.utils import build_inference_frame, make_robot_action
+from lerobot.robots.so100_follower.config_so100_follower import SO100FollowerConfig
+from lerobot.robots.so100_follower.so100_follower import SO100Follower
+
+device = torch.device("cuda")
+HF_USER = ... # HF Username
+modelId = f"{HF_USER}/act_example_model"
+model = ACTPolicy.from_pretrained(modelId)
+
+datasetId = "lerobot/svla_so101_pickplace"
+# Download only the dataset metadata
+datasetMetadata = LeRobotDatasetMetadata(datasetId)
+preprocess, postprocess = make_pre_post_processors(
+  model.config,
+  dataset_stats = datasetMetadata.stats
+)
+
+followerPort = ...
+followerId = ...
+
+MAX_EPISODES, MAX_STEPS_PER_EPISODE = 5, 20
+
+# Robot and environment configurations
+cameraConfig = {
+  "side": OpenCVCameraConfig(index_or_path = 1, width = 640, height = 480, fps = 30),
+  "up": OpenCVCameraConfig(index_or_path = 1, width = 640, height = 480, fps = 30)
+}
+
+robotCfg = SO100FollowerConfig(port = followerPort, id = followerId, cameras = cameraConfig)
+robot = SO100Follower(robotCfg)
+robot.connect()
+
+for _ in range(MAX_EPISODES):
+  for _ in range(MAX_STEPS_PER_EPISODE):
+    obs = robot.get_observation()
+    obsFrame = build_inference_frame(obs, datasetMetadata.features, device)
+
+    obs = preprocess(obsFrame)
+
+    action = model.select_action(obs)
+    action = postprocess(action)
+
+    action = make_robot_action(action, datasetMetadata.features)
+
+    robot.send_action(action)
+
+  print("Episode finished! Starting new episode...")
+```
+
+## 4.3 Diffusion Policy
+In Diffusion Policy (DP), \cite{chi2025diffusion} present an application of DMs in the field of robot learning, using diffusion to model expert demonstrations in a variety of simulated and real-world tasks. Similar to ACT, they: (1) adopt a modified observation-conditioned target distribution instead of the full joint $p(o, a)$ and (2) predict multiple actions into the future instead of a single action. Beyond avoiding the intractable $p_\theta(o)$, modeling $p_\theta(a | o)$ directly skips the heavy test-time cost of denoising high-dimensional camera observations -- since control only needs actions, not reconstructed images.
+
+In practice, conditioning on observation data is achieved by conditioning the noise regressor $\epsilon_\theta$ on a stack of $H_o$ observations, resulting in the conditional, simplified diffusion objective:
+$$
+\mathcal{L}(\theta)=\mathbb{E}_{t, a_{t:t+H_a}, \epsilon}\left[||\epsilon-\epsilon_\theta(\sqrt{\bar{\alpha}_t}a_{t:t+H_a}+\epsilon\sqrt{1-\bar{\alpha}_t}, t, o_{t-H_o:t})||^2\right], \\
+t\sim\mathcal{U}(\{1, ..., T\}), a_{t:t+H_a}, o_{t-H_o:t}\sim\mathcal{D}, \epsilon\sim\mathcal{N}(\bold{0, I})
+$$
+Note that the noise regressor is conditioned on both the latent variable rank $t$ and on a stack of previous observations $o_{t-H_o:t}$. The authors claim the combination of (1) conditioning on a horizon of previous observations and (2) predicting multiple actions into the future allows DP to commit to specific modes in the data at inference time, which proves essential for good performance and avoiding indecisiveness.
+
+<Figure number="4.3" caption="The Diffusion Policy architecture, as in Chi et al. (2024). A stack of H_o previous observations is used as external conditioning to denoise a group of H_a actions. Conditioning is performed at every layer of a U-Net block. Diffusion Policy allows to obtain fully-formed action chunks with as little as T = 10 denoising steps.">
+  <DiffusionPolicyArch />
+</Figure>
+
+The figure above shows the convolution-based version of the architecture, illustrating inference on a single sample drawn from $\mathcal{D}$, for simplicity. The starting, arbitrarily noisy chunk of $H_a$ actions $\tilde{a}_{t:t+H_a}$ is first mapped to a (learned) high-dimensional space. Similarly, both image observations and poses are also embedded before being aggregated to the action embeddings. Then, a U-Net is trained to regress the noise added into $\tilde{a}_{t:t+H_a}$, conditioned on observation information at every layer. At inference time, the noise predictor is used to predict the quantity of noise at every $t\in[T, ..., 0]$ and iteratively subtract it from $\tilde{a}_{t:t+H_a}$, reversing the diffusion process simulated in training conditioned on $o_{t-H_o:t}$ to predict $a_{t:t+H_a}$. 
+
+- DP can be trained with as little as 50-150 demos (ca. 15-60 minutes of teleoperation data) and exhibits strong performance on a variety of simulated and real-world tasks.
+- The authors ablated the relevance of using RGB camera streams as input to their policy, and observed how high frame-rate visual observations can be used to attain performance (success rate) comparable to that of state-based policies, which are usually trained in simulation with privileged information not directly available in real-world deployments.
+- Since high-frame rate RGB inputs naturally accommodate for dynamic, fast-changing environments, their conclusion offers significant evidence for learning streamlined control policies directly from pixels.
+- They also ablate the performance of DP against the size of the dataset collected, showing that DP reliably outperforms the considered baseline for all benchmark sizes considered. 
+- To speed up inference, DP uses Denoising Diffusion Implicit Models (DDIMs) -- a deterministic variant of Denoisiing Diffusion Probabilistic Models (DDPMs) that preserves the same marginal distribution while requiring $10x$ fewer denoising steps.
+
+The training script mirrors ACT, swapping in `DiffusionConfig` / `DiffusionPolicy` and stacking both `observation.state` and image history via `delta_timestamps`.
+
+#### Code 3. Training Diffusion policies
+```python
+from pathlib import Path
+
+import torch
+
+from lerobot.configs.types import FeatureType
+from lerobot.datasets.lerobot_dataset import LeRobotDataset, LeRobotDatasetMetadata
+from lerobot.datasets.utils import dataset_to_policy_features
+from lerobot.policies.diffusion.configuration_diffusion import DiffusionConfig
+from lerobot.policies.diffusion.modeling_diffusion import DiffusionPolicy
+from lerobot.policies.factory import make_pre_post_processors
+
+def makeDeltaTimestamps(deltaIndices: list[int] | None, fps: int) -> list[float]:
+  if deltaIndices is None:
+    return [0]
+  return [i / fps for i in deltaIndices]
+
+outputDirectory = Path("outputs/robotLearningTutorial/diffusion")
+outputDirectory.mkdir(parents = True, exist_ok = True)
+
+HF_USER = ... # HF Username
+device = torch.device("cuda")
+
+datasetId = "lerobot/svla_so101_pickplace"
+
+datasetMetadata = LeRobotDatasetMetadata(datasetId)
+features = dataset_to_policy_features(datasetMetadata.features)
+
+outputFeatures = {key: ft for key, ft in features.items() if ft.type is FeatureType.ACTION}
+inputFeatures = {key: ft for key, ft in features.items() if key not in outputFeatures}
+
+cfg = DiffusionConfig(
+  input_features = inputFeatures,
+  output_features = outputFeatures
+)
+policy = DiffusionPolicy(cfg)
+preprocessor, postprocessor = make_pre_post_processors(
+  cfg,
+  dataset_stats = datasetMetadata.stats
+)
+
+policy.train()
+policy.to(device)
+
+deltaTimestamps = {
+  "observation.state": makeDeltaTimestamps(
+    cfg.observation_delta_indices,
+    datasetMetadata.fps
+  ),
+  "action": makeDeltaTimestamps(cfg.action_delta_indices, datasetMetadata.fps),
+}
+
+# Add image features if present
+deltaTimestamps |= {
+  k: makeDeltaTimestamps(cfg.observation_delta_indices, datasetMetadata.fps)
+  for k in cfg.image_features
+}
+
+dataset = LeRobotDataset(datasetId, delta_timestamps = deltaTimestamps)
+
+optimizer = cfg.get_optimizer_preset().build(policy.parameters())
+batchSize = 32
+dataloader = torch.utils.data.DataLoader(
+  dataset,
+  batch_size = batchSize,
+  shuffle = True,
+  pin_memory = device.type != "cpu",
+  drop_last = True
+)
+
+trainingSteps, logFreq = 1, 1
+step, done = 0, False
+
+while not done:
+  for batch in dataloader:
+    batch = preprocessor(batch)
+    loss, _ = policy.forward(batch)
+    loss.backward()
+    optimizer.step()
+    optimizer.zero_grad()
+
+    if step % logFreq == 0:
+      print(f"Step: {step} Loss: {loss.item():.3f}")
+    step += 1
+    if step >= trainingSteps:
+      done = True
+      break
+
+# Save policy checkpoint and pre/post processors
+policy.save_pretrained(outputDirectory)
+preprocessor.save_pretrained(outputDirectory)
+postprocessor.save_pretrained(outputDirectory)
+
+# Save all assets to HF Hub
+policy.push_to_hub(f"{HF_USER}/diffusion_example_model")
+preprocessor.push_to_hub(f"{HF_USER}/diffusion_example_model")
+postprocessor.push_to_hub(f"{HF_USER}/diffusion_example_model")
+```
+
+At inference time, we load the trained `DiffusionPolicy` and its pre/post-processors to run closed-loop control on the `SO100Follower` robot.
+
+#### Code 4. Using Diffusion Policy
+```python
+import torch
+
+from lerobot.cameras.opencv.configuration_opencv import OpenCVCameraConfig
+from lerobot.datasets.lerobot_dataset import LeRobotDatasetMetadata
+from lerobot.policies.diffusion.modeling_diffusion import DiffusionPolicy
+from lerobot.policies.factory import make_pre_post_processors
+from lerobot.policies.utils import build_inference_frame, make_robot_action
+from lerobot.robots.so100_follower.config_so100_follower import SO100FollowerConfig
+from lerobot.robots.so100_follower.so100_follower import SO100Follower
+
+device = torch.device('cuda')
+HF_USER = ... # HF Username
+modelId = f"{HF_USER}/diffusion_example_model"
+model = DiffusionPolicy.from_pretrained(modelId)
+
+datasetId = "lerobot/svla_so101_pickplace"
+datasetMetadata = LeRobotDatasetMetadata(datasetId)
+preprocess, postprocess = make_pre_post_processors(
+  model.config,
+  dataset_stats = datasetMetadata.stats
+)
+
+MAX_EPISODES, MAX_STEPS_PER_EPISODE = 5, 20
+
+followerPort = ... 
+followerId = ...
+
+# Robot and environment configuration
+cameraConfig = {
+  "side": OpenCVCameraConfig(index_or_path = 1, width = 640, height = 480, fps = 30),
+  "up": OpenCVCameraConfig(index_or_path = 1, width = 640, height = 480, fps = 30),
+}
+
+robotCfg = SO100FollowerConfig(port = followerPort, id = followerId, cameras = cameraConfig)
+robot = SO100Follower(robotCfg)
+robot.connect()
+
+for _ in range(MAX_EPISODES):
+  for _ in range(MAX_STEPS_PER_EPISODE):
+    obs = robot.get_observation()
+    obsFrame = build_inference_frame(obs, datasetMetadata.features, device)
+
+    obs = preprocess(obsFrame)
+
+    action = model.select_action(obs)
+    action = postprocess(action)
+    action = make_robot_action(action, datasetMetadata.features)
+    robot.send_action(action)
+
+  print("Episode finished! Starting new episode...")
+```
+
+## 4.4 Optimized Async Inference
+Modern visuomotor policies output *action chunks*-sequences $\pi(o_t) = (a_t, a_{t+1}, ..., a_{t+H_a})=\bold{A}_t$ with $\bold{A}_t$ a sequence of $H_a\gg1$ low-level commands scheduled for execution in an action queue, all originating from a single environment observation, $o_t$.
+
+A robot may execute an entire action chunk $\bold{A}_t$ before passing a new observation $o_{t+H_a}$ to $\pi$, which leaves it running open-loop between observations captured every $H_a$ timesteps. Existing strategies trade off adaptiveness against compute cost:
+- **Per-step chunking (\cite{zhao2023learning}):** the controller interleaves chunk prediction $\bold{A}_t\leftarrow\pi(o_t)$ and consumption $a_t\leftarrow\operatorname{POPFRONT}(\bold{A}_t)$, computing a new chunk at every timestep $t$ and aggregating overlaps. This is adaptive, but running inference continuously can be prohibitive on limited hardware.
+- **Synchronous (sync) inference:** the controller exhausts the entire chunk $\bold{A}$ before predicting the next one, running inference only every $H_a$ timesteps. This lowers average compute, but hurts responsiveness and introduces blind lags while the robot sits idle computing $\bold{A}$.
+
+<Figure number="4.4" caption="Asynchronous inference. Illustration of the asynchronous inference stack. Note that the policy can be run on a remote server, possibly with GPUs.">
+  <AsyncInference />
+</Figure>
+
+We can use the fact that policies output multiple actions at once to tackle both (1) poor adaptiveness and (2) runtime lags by decoupling action chunk prediction $\bold{A}$ from action execution $a_t\leftarrow\operatorname{POPFRONT}(\bold{A}_t)$. This decoupled stack—**asynchronous (async) inference**—also lets chunk inference run on a separate machine with stronger compute than what is available onboard the robot.
+
+In async inference, a $\operatorname{ROBOTCLIENT}$ sends an observation $o_t$ to a $\operatorname{POLICYSERVER}$ and receives an action chunk $\bold{A}_t$ once inference finishes. Execution lags are avoided by triggering the next prediction while the control loop is still consuming the current chunk, then aggregating the old and incoming chunks once the new one arrives. This tightens the perception-action loop without running inference at every timestep, while offloading heavy policy compute to a remote server over the network.
+
+```algorithm
+title: Asynchronous inference control-loop
+Input: horizon $T$, chunk size $H_a$, threshold $g \in [0,1]$
+Init: capture $o_0$; send $o_0$ to @PolicyServer; receive $\mathbf{A}_0 \leftarrow \pi(o_0)$
+for $t$ to $H_a$ do
+  $a_t \leftarrow$ @PopFront($\mathbf{A}_t$)
+  @Execute($a_t$)    // execute action at step $t$
+  if $\frac{|\mathbf{A}_t|}{H_a} < g$ then    // queue below threshold
+    capture new observation, $o_{t+1}$
+    if @NeedsProcessing($o_{t+1}$) then    // similarity filter, or triggers direct processing
+      `async_handle` $\leftarrow$ @AsyncInfer($o_{t+1}$)    // Trigger new chunk prediction (non blocking)
+      $\tilde{\mathbf{A}}_{t+1} \leftarrow \pi(o_{t+1})$    // New queue is predicted with the policy
+      $\mathbf{A}_{t+1} \leftarrow f(\mathbf{A}_t, \tilde{\mathbf{A}}_{t+1})$    // aggregate overlaps (if any)
+    end if
+  end if
+  if @NotCompleted(`async_handle`) then
+    $\mathbf{A}_{t+1} \leftarrow \mathbf{A}_t$    // No update on queue (inference is not over just yet)
+  end if
+end for
+```
+In practice, async inference (1) tightens the control loop by capturing observations more often without idle gaps, and (2) offloads inference to stronger remote compute than is typically available onboard.
+
+On the $\operatorname{ROBOTCLIENT}$ side, actions are consumed from the current queue until the remaining fraction drops below a threshold ($|\bold{A}_t|/H_a < g$), at which point a new observation is captured and sent to the $\operatorname{POLICYSERVER}$. To avoid redundant server calls and erratic motion, observations are compared in joint-space and near-duplicates (within distance $d_\text{lim}\in\mathbb{R}_+$) are dropped—unless the client's queue empties completely, in which case the latest observation is processed regardless of similarity.
+
+### 4.4.1 Studying the behavior of async inference
+First, let $\ell$ be a random variable modeling the round-trip time to receive an action chunk $\bold{A}$ after sending an observation $o$: the sum of client-to-server transfer $t_{C\rightarrow S}$, server inference latency $\ell_S$, and server-to-client transfer $t_{S\rightarrow C}$. Assuming independence and negligible, symmetric network transfer relative to inference latency, $\mathbb{E}[\ell]=\mathbb{E}[t_{C\rightarrow S}]+\mathbb{E}[\ell_S]+\mathbb{E}[t_{S\rightarrow C}]\approx\mathbb{E}[\ell_S]$.
+
+Second, let $\Delta t$ be the environment's control cycle (e.g., $\Delta t=33\operatorname{ms}$ at 30 FPS). Exhausted queues—leaving the robot idle while waiting for a new chunk—are avoided when $g\geq \frac{\mathbb{E}[\ell_S/\Delta t]}{H_a}$, making the threshold $g$ central to keeping actions available on the $\operatorname{ROBOTCLIENT}$.
+
+**Definition:** **Sequential Limit** ($g=0$). The client drains the entire chunk before forwarding a new observation to the server. During the round-trip latency needed to compute the next chunk, the queue is empty, leaving the robot incapable of acting. This reproduces the behavior of a fully sequential deployment and results in an average of $\mathbb{E}[\ell_S]$ idle seconds.
+
+**Definition:** **Asynchronous inference** ($g\in(0, 1)$). Allowing the client to consume a $1 - g$ fraction of its available queue $\bold{A}_{t-1}$ before triggering inference for a new action queue $\bold{A}_t$, computation is amortized while keeping the queue from emptying. The overlap between successive chunks provides a buffer against modeling errors without the full cost of the $g = 1$ regime. The updated queue $\bold{A}_t$ is obtained by aggregating queues on the overlapping timesteps between $\bold{A}_{t-1}$ and the incoming $\bold{A}_t$.
+
+**Definition:** **Sync-inference limit** ($g=1$). As an extreme case, an observation is sent at every timestep. The queue is therefore almost always filled, with only a minor saw-tooth due to $\Delta t/\mathbb{E}[\ell_S]\lt 1$. While maximally reactive, this setting incurs one forward pass per control tick and can prove prohibitively expensive on limited hardware. Also, since the client is consuming actions while the server computes the next chunk, the available queue never gets filled entirely.
+
+First, we launch the remote `PolicyServer` on a host with GPU compute to handle incoming observation requests.
+
+#### Code 5. Spinning up a remote server
+```python
+from lerobot.async_inference.configs import PolicyServerConfig
+from lerobot.async_inference.policy_server import serve
+
+host = ... 
+port = ...
+
+config = PolicyServerConfig(host = host, port = port)
+serve(config)
+```
+
+On the robot side, `RobotClient` connects to that server with `chunk_size_threshold` ($g = 0.5$) and runs a background thread to receive updated action chunks asynchronously.
+
+#### Code 6. Attaching a Robot client
+```python
+import threading
+
+from lerobot.robots.so100_follower import SO100FollowerConfig
+from lerobot.cameras.opencv.configuration_opencv import OpenCVCameraConfig
+from lerobot.async_inference.configs import RobotClientConfig
+from lerobot.async_inference.robot_client import RobotClient
+from lerobot.async_inference.helpers import visualize_action_queue_size
+
+# Robot and environment configuration
+cameraCfg = {
+  "side": OpenCVCameraConfig(index_or_path = 1, width = 640, height = 480, fps = 30),
+  "up": OpenCVCameraConfig(index_or_path = 1, width = 640, height = 480, fps = 30),
+}
+
+HF_USER = ... # HF Username
+
+followerPort = ...
+followerId = ...
+
+robotCfg = SO100FollowerConfig(
+  port = followerPort,
+  id = followerId,
+  cameras = cameraCfg
+)
+
+serverAddress = ...
+
+# Create client configurations
+clientCfg = RobotClientConfig(
+  robot = robotCfg,
+  server_address = serverAddress,
+  policy_device = "cuda",
+  policy_type = "smolvla",
+  pretrained_name_or_path = f"{HF_USER}/smolvla_async",
+  chunk_size_threshold = 0.5, # g
+  actions_per_chunk = 50, # Ensure this is less than the max actions of the policy
+)
+
+# Create and start client
+client = RobotClient(clientCfg)
+
+# Textual description of the task
+task = ...
+
+if client.start():
+  # Start action receiver thread
+  actionReceiverThread = threading.Thread(target = client.receive_actions, daemon = True)
+  actionReceiverThread.start()
+
+  try:
+    # Run control loop
+    client.control_loop(task)
+  except KeyboardInterrupt:
+    client.stop()
+    actionReceiverThread.join()
+    visualize_action_queue_size(client.action_queue_size)
+```
+
+In [Part 5](/reading/robot-learning/05-generalist-robot-policies), we scale these imitation-learning building blocks—transformers, diffusion, and flow matching—to **Generalist Robot Policies** and Vision-Language-Action (VLA) models.
+

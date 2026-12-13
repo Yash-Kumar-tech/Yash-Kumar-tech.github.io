@@ -47,7 +47,7 @@ Formally, a length-$T$ MDP is a tuple $\mathcal{M}=\langle\mathcal{S},\mathcal{A
 - $\mathcal{S}$ is the state space; $s_t\in\mathcal{S}$ denotes the (possibly non-directly observable) environment state at time $t$. States often comprise robot configuration and velocities $(q_t, \dot{q}_t)$ and can also accommodate sensor readings such as camera or audio streams.
 - $\mathcal{A}$ is the action space; $a_t\in\mathcal{A}$ may represent joint torques, joint velocities or even end-effector commands at timestep $t$. In general, actions correspond to commands intervening on the configuration of the robot.
 - $\mathcal{D}$ represents the (possibly non-deterministic) environment dynamics with $\mathcal{D}:\mathcal{S}\times\mathcal{A}\times\mathcal{S}\mapsto[0,1],\mathcal{D}(s_t,a_t,s_{t+1})=\mathbb{P}(s_{t+1}|s_t,a_t)$. E.g., for a planar manipulator dynamics could be considered deterministic when the environment is fully described and stochastic when unmodeled disturbances depending on non-observable parameters intervene.
-- $r:\mathcal{S}\times\mathcal{A}\times\mathcal{S}\rightarrow\mathbb{R}$ is the reward function. It scores each transition $(s_t, a_t, s_{t+1})$ towards a task goal. For example, a reward for moving quickly along the x-axis might combine forward progress and speed $(p_{x_t}, \dot{p}_{x_t})$ while penalizing low height $-\frac{1}{p_{z_t}}$ to discourage falling over: $r(s_t) = p_{x_t} \cdot \dot{p}_{x_t} - \frac{1}{p_{z_t}}$
+- $r:\mathcal{S}\times\mathcal{A}\times\mathcal{S}\rightarrow\mathbb{R}$ is the reward function. It scores each transition $(s_t, a_t, s_{t+1})$ towards a task goal. For example, a reward for moving quickly along the x-axis might combine forward progress and speed $(p_{x_t}, \dot{p}_{x_t})$ while penalizing low height $-\frac{1}{p_{z_t}}$ to discourage falling over: $r(s_t) = p_{x_t} \bullet \dot{p}_{x_t} - \frac{1}{p_{z_t}}$
 
 Lastly, $\gamma\in[0,1)$ represents the discount factor regulating preference for immediate versus long-term reward (with an effective horizon equal to $\frac{1}{1-\gamma}$) and $\rho$ is the distribution over $\mathcal{S}$ for the MDP's initial $s_0\sim\rho$.
 
@@ -93,12 +93,13 @@ Q_\pi(s, a) = \mathbb{E}_{\tau\sim\pi}\left[G(\tau)|s_0=s, a_0=a\right]
 $$
 Importantly, value functions are interrelated:
 $$
-Q_\pi(s_t, a_t)=\mathbb{E}_{s_{t+1}\sim\mathbb{P}(\cdot|s_t, a_t)}[r_t+\gamma V_\pi(s_{t+1})]
+Q_\pi(s_t, a_t)=\mathbb{E}_{s_{t+1}\sim\mathbb{P}(\bullet|s_t, a_t)}[r_t+\gamma V_\pi(s_{t+1})]
 $$
 $$
-V_{\pi}(s_t)=\mathbb{E}_{a_t\sim\pi(\cdot|s_t)}[Q_\pi(s_t, a_t)]
+V_{\pi}(s_t)=\mathbb{E}_{a_t\sim\pi(\bullet|s_t)}[Q_\pi(s_t, a_t)]
 $$
 inducing an ordering over states and state-action pairs under $\pi$, and value functions are thus central to most RL algorithms. 
+
 
 ## 3.2 Real-world RL for Robotics
 
@@ -144,11 +145,11 @@ The $Q^*$-function satisfies a recursive relationship (*Bellman equation*) based
 
 **Proposition:** If the optimal value $Q^*(s_{t+1}, a_{t+1})$ of the state $s_{t+1}$ was known for all possible actions $a_{t+1}$, then the optimal strategy is to select the action $a_{t+1}$ maximizing the expected value of $r_t+\gamma Q^*(s_{t+1}, a_{t+1})$
 $$
-Q^*(s_t, a_t)=\mathbb{E}_{s_{t+1}\sim\mathbb{P}(\cdot|s_t, a_t)}\left[r_t+\gamma\max_{a_{t+1}\in\mathcal{A}}Q^*(s_{t+1}, a_{t+1})|s_t, a_t\right]
+Q^*(s_t, a_t)=\mathbb{E}_{s_{t+1}\sim\mathbb{P}(\bullet|s_t, a_t)}\left[r_t+\gamma\max_{a_{t+1}\in\mathcal{A}}Q^*(s_{t+1}, a_{t+1})|s_t, a_t\right]
 $$
 In turn, the optimal $Q$-function is guaranteed to be self-consistent by definition. Value-iteration methods exploit this relationship (and/or its state-value counterpart $V^*(s_t)$) by iteratively updating an initial estimate of $Q^*$, $Q_k$ using the Bellman equation as update rule ($Q$-learning):
 $$
-Q_{i+1}(s_t, a_t) \leftarrow \mathbb{E}_{s_{t+1}\sim\mathbb{P}(\cdot|s_t, a_t)}\left[r_t+\gamma\max_{a_{t+1}\in\mathcal{A}}Q_i(s_{t+1}, a_{t+1})|s_t, a_t\right], i = 0, 1, 2, ..., K
+Q_{i+1}(s_t, a_t) \leftarrow \mathbb{E}_{s_{t+1}\sim\mathbb{P}(\bullet|s_t, a_t)}\left[r_t+\gamma\max_{a_{t+1}\in\mathcal{A}}Q_i(s_{t+1}, a_{t+1})|s_t, a_t\right], i = 0, 1, 2, ..., K
 $$
 
 We can then derive the (ideally, near-optimal) policy by explicitly maximizing the final estimate $Q_k\approx Q^*$ over the action space at each timestep. Under certain assumptions on the MDP, we can show $Q_K \rightarrow Q^*$ as $K \rightarrow \infty$.
@@ -161,7 +162,7 @@ $$
 \mathcal{L}(\theta_i) = \mathbb{E}_{(s_t, a_t)\sim\chi(\bullet)}\left[(\underbrace{y_i - Q_{\theta_i}(s_t, a_t)}_{\delta_i})^2\right],
 $$
 $$
-y_i=\mathbb{E}_{s_{t+1}\sim\mathbb{P}(\cdot|s_t, a_t)}\left[r_t + \gamma\max_{a_t\in\mathcal{A}}Q_{\theta_{i-1}}(s_{t+1}, a_{t+1})\right]
+y_i=\mathbb{E}_{s_{t+1}\sim\mathbb{P}(\bullet|s_t, a_t)}\left[r_t + \gamma\max_{a_t\in\mathcal{A}}Q_{\theta_{i-1}}(s_{t+1}, a_{t+1})\right]
 $$
 where $\chi$ represents a behavior distribution over state-action pairs. Crucially, $\chi$ can differ from the current policy, allowing the agent to reuse prior $(s_t, a_t, r_t, s_{t+1})$ transitions stored in a replay buffer $D$. These buffered transitions are then used to form the TD-target $y_i$, TD-error $\delta_i$, and loss via Monte-Carlo (MC) estimates.
 
@@ -171,7 +172,7 @@ DQNs are effective in handling large, unstructured state spaces for discrete act
 
 These can be tackled by using a deterministic function of the state $s_t$ as policy $\mu_\phi(s_t)=a_t$ parametrized by $\phi$. Thus, policies can be iteratively refined by updating $\phi$ along the direction:
 $$
-d_\phi=\mathbb{E}_{s_t\sim\mathbb{P}(\cdot)}\left[\nabla_\phi Q(s_t, a_t)|_{a_t=\mu_{\phi}(s_t)}\right] = \mathbb{E}_{s_t\sim\mathbb{P}(\cdot)}\left[\nabla_{a_t}Q(s_t, a_t)|_{a_t=\mu_\phi(s_t)}\cdot\nabla_\phi\mu(s_t)\right]
+d_\phi=\mathbb{E}_{s_t\sim\mathbb{P}(\bullet)}\left[\nabla_\phi Q(s_t, a_t)|_{a_t=\mu_{\phi}(s_t)}\right] = \mathbb{E}_{s_t\sim\mathbb{P}(\bullet)}\left[\nabla_{a_t}Q(s_t, a_t)|_{a_t=\mu_\phi(s_t)}\cdot\nabla_\phi\mu(s_t)\right]
 $$
 
 This is provably the deterministic policy gradient (DPG) of the policy $\mu_\phi$ so that updates $\phi_{k+1}\leftarrow\phi_k+\alpha d_\phi$ are guaranteed to increase the (deterministic) cumulative discounted reward, $J(\mu_\phi)$. DPG has also been extended to the case of:
@@ -180,23 +181,23 @@ This is provably the deterministic policy gradient (DPG) of the policy $\mu_\phi
 
 DDPG adopts a modified TD-target by maintaining a policy network used to select actions, giving:
 $$
-y_i=\mathbb{E}_{s_{t+1}\sim\mathbb{P}(\cdot|s_t, a_t)}\left[r_t+\gamma Q_{\theta_{i-1}}(s_{t+1}, \mu_\phi(s_{t+1}))\right]
+y_i=\mathbb{E}_{s_{t+1}\sim\mathbb{P}(\bullet|s_t, a_t)}\left[r_t+\gamma Q_{\theta_{i-1}}(s_{t+1}, \mu_\phi(s_{t+1}))\right]
 $$
 
 Similar to DQN, DDPG also employs the same replay buffer mechanism, reusing past  transitions over training for increased sample efficiency and estimating the loss function via MC estimates.
 
 Soft Actor-Critic (SAC) is a derivation of DDPG in the max-entropy (MaxEnt) RL framework, in which RL agents are tasked with maximizing the discounted cumulative reward, while acting as randomly as possible.
-MaxEnt RL has proven robust by encouraging diverse behaviors through entropy regularization. Specifically, it augments the RL objective $J(\pi)$ with policy entropy $\mathcal{H}(\pi(\cdot|s_t))$:
+MaxEnt RL has proven robust by encouraging diverse behaviors through entropy regularization. Specifically, it augments the RL objective $J(\pi)$ with policy entropy $\mathcal{H}(\pi(\bullet|s_t))$:
 $$
-J(\pi) = \sum_{t=0}^T\mathbb{E}_{(s_t, a_t)\sim \mathcal{X}}\left[r_t+\alpha\mathcal{H}(\pi(\cdot|s_t))\right]
+J(\pi) = \sum_{t=0}^T\mathbb{E}_{(s_t, a_t)\sim \mathcal{X}}\left[r_t+\alpha\mathcal{H}(\pi(\bullet|s_t))\right]
 $$
 This objective results in the soft TD-target:
 $$
-y_i=\mathbb{E}_{s_{t+1}\sim\mathbb{P}(\cdot|s_t, a_t)}\left[r_t+\gamma\left(Q_{\theta_{i-1}}\left(s_{t+1}, a_{t+1}\right) - \alpha\log\pi_\phi(a_{t+1}|s_{t+1})\right)\right], a_{t+1}\sim\pi_\phi(\cdot|s_{t+1})
+y_i=\mathbb{E}_{s_{t+1}\sim\mathbb{P}(\bullet|s_t, a_t)}\left[r_t+\gamma\left(Q_{\theta_{i-1}}\left(s_{t+1}, a_{t+1}\right) - \alpha\log\pi_\phi(a_{t+1}|s_{t+1})\right)\right], a_{t+1}\sim\pi_\phi(\bullet|s_{t+1})
 $$
 Similar to DDPG, SAC also maintains an explicit policy, trained under the same MaxEnt framework for the maximization of the RL objective, updated using:
 $$
-\pi_{k+1}\leftarrow\arg\min_{\pi'\in\Pi}D_{KL}\left(\pi'(\cdot|s_t) \;\middle\|\; \frac{\exp(Q_{\pi_k}(s_t, \cdot))}{Z_{\pi_k}(s_t)}\right)
+\pi_{k+1}\leftarrow\arg\min_{\pi'\in\Pi}D_{KL}\left(\pi'(\bullet|s_t) \;\middle\|\; \frac{\exp(Q_{\pi_k}(s_t, \bullet))}{Z_{\pi_k}(s_t)}\right)
 $$
 This update rule optimizes the policy while projecting it on a set $\Pi$ of tractable distributions.
 

@@ -1,0 +1,120 @@
+---
+/** Figure 4.3 — Diffusion Policy (convolutional U-Net noise predictor conditioned on an observation stack). */
+import DiagramDefs from './DiagramDefs.astro';
+import Rich from './Rich.astro';
+const uid = 'dpa';
+const ar = (t: string) => `url(#${uid}-arrow-${t})`;
+
+// Deterministic pseudo-random for the "noisy" heatmap, smooth bands for the clean one.
+const rnd = (i: number) => {
+  const x = Math.sin(i * 12.9898 + 4.1414) * 43758.5453;
+  return x - Math.floor(x);
+};
+const ROWS = 6;
+const noisyCols = 20;
+const noisy = Array.from({ length: ROWS * noisyCols }, (_, i) => ({
+  r: Math.floor(i / noisyCols),
+  c: i % noisyCols,
+  o: 0.12 + 0.78 * rnd(i),
+}));
+const cleanRows = 16; // time steps (vertical), 6 joint columns
+const cleanCols = 6;
+const clean = Array.from({ length: cleanRows * cleanCols }, (_, i) => {
+  const r = Math.floor(i / cleanCols);
+  const c = i % cleanCols;
+  return { r, c, o: 0.15 + 0.75 * (0.5 + 0.5 * Math.sin(r / (2.2 + c * 0.5) + c * 1.7)) };
+});
+const blocks = [
+  { x: 450, h: 220 },
+  { x: 518, h: 150 },
+  { x: 586, h: 90 },
+  { x: 654, h: 150 },
+  { x: 722, h: 220 },
+];
+const cy = 215;
+const bw = 40;
+const bars = [0.5, 0.9, 0.7, 0.4, 1, 0.6];
+const frames = [0, 1, 2].map((i) => ({ x: 34 + i * 12, y: 262 + i * 12 }));
+---
+<svg class="dg" viewBox="0 0 1000 452" role="img" aria-label="Diffusion Policy architecture. Left: a noisy action chunk drawn as a speckled heatmap of 6 joints over the horizon, and a stack of previous observation frames, each a camera view with a joint-state vector. Centre: the noise predictor epsilon theta, a box with an actions embedding and an observation embedding that are aggregated and fed to a 1D convolutional U-Net of five blocks with skip connections between matching resolutions, and with the observation embedding injected into every block as conditioning. A feedback loop labelled T denoising steps returns from the output to the input. Right: the denoised action chunk as a smooth heatmap." xmlns="http://www.w3.org/2000/svg">
+  <title>Diffusion Policy architecture</title>
+  <DiagramDefs uid={uid} />
+
+  <line class="dg-line-muted dg-dash dg-thin" x1="236" y1="12" x2="236" y2="440"></line>
+  <line class="dg-line-muted dg-dash dg-thin" x1="806" y1="12" x2="806" y2="440"></line>
+
+  <!-- ============ LEFT: inputs ============ -->
+  <text class="dg-t dg-math" style="font-size:18px" x="110" y="58" text-anchor="middle"><Rich text="ã_{t:t+H}" /></text>
+  <g transform="translate(30 70)">
+    {noisy.map((c) => <rect class="dg-fill-accent" x={c.c * 8} y={c.r * 10} width="7" height="9" rx="1" fill-opacity={c.o.toFixed(2)}></rect>)}
+  </g>
+  <text class="dg-t dg-t-muted dg-t-sm" x="110" y="152" text-anchor="middle">noise · 6 joints × H</text>
+  <polyline class="dg-line" points="192,100 262,115" marker-end={ar('ink')}></polyline>
+
+  {frames.map((f) => (
+    <g transform={`translate(${f.x} ${f.y})`}>
+      <rect class="dg-box" width="92" height="52" rx="4" style="fill:var(--dg-bg)"></rect>
+      <line class="dg-line-muted dg-thin" x1="6" y1="30" x2="60" y2="30"></line>
+      <line class="dg-link" x1="12" y1="26" x2="26" y2="12" style="stroke-width:3"></line>
+      <line class="dg-link" x1="26" y1="12" x2="42" y2="20" style="stroke-width:3"></line>
+      <circle class="dg-ee" cx="42" cy="20" r="3"></circle>
+      {bars.map((v, i) => <rect class="dg-fill-muted" x={8 + i * 6} y={48 - v * 12} width="4" height={v * 12}></rect>)}
+      <rect class="dg-node-warn" x="64" y="22" width="8" height="8" rx="1"></rect>
+    </g>
+  ))}
+  <text class="dg-t dg-math" style="font-size:18px" x="100" y="352" text-anchor="middle"><Rich text="o_{t−H:t}" /></text>
+  <text class="dg-t dg-t-muted dg-t-sm" x="100" y="374" text-anchor="middle">image + joint state</text>
+  <polyline class="dg-line" points="150,322 262,322" marker-end={ar('ink')}></polyline>
+
+  <!-- ============ CENTRE: noise predictor ============ -->
+  <rect class="dg-node-accent" x="248" y="36" width="552" height="360" rx="12" style="fill:none"></rect>
+  <text class="dg-t dg-math dg-t-accent" style="font-size:18px" x="524" y="58" text-anchor="middle"><Rich text="ε_θ(ã, o, t)" /></text>
+
+  <polygon class="dg-node" points="262,78 350,100 350,132 262,154"></polygon>
+  <text class="dg-t dg-t-sm" x="302" y="112" text-anchor="middle">Actions</text>
+  <text class="dg-t dg-t-sm" x="302" y="128" text-anchor="middle">Embedding</text>
+  <polygon class="dg-node" points="262,284 350,306 350,338 262,360"></polygon>
+  <text class="dg-t dg-t-sm" x="302" y="318" text-anchor="middle">Observation</text>
+  <text class="dg-t dg-t-sm" x="302" y="334" text-anchor="middle">Emb.</text>
+
+  <!-- aggregate -->
+  <rect class="dg-node-accent" x="372" y="200" width="64" height="30" rx="6"></rect>
+  <text class="dg-t dg-t-sm" x="404" y="220" text-anchor="middle">aggregate</text>
+  <polyline class="dg-line" points="350,116 404,116 404,198" marker-end={ar('ink')}></polyline>
+  <polyline class="dg-line" points="350,322 404,322 404,232" marker-end={ar('ink')}></polyline>
+  <line class="dg-line" x1="436" y1="215" x2="448" y2="215" marker-end={ar('ink')}></line>
+
+  <!-- U-Net -->
+  {blocks.map((b, i) => (
+    <g>
+      <rect class="dg-node" x={b.x} y={cy - b.h / 2} width={bw} height={b.h} rx="6"></rect>
+      <text class="dg-t dg-t-sm" transform={`translate(${b.x + bw / 2 + 5} ${cy}) rotate(-90)`} text-anchor="middle">1DConv</text>
+      {i < blocks.length - 1 && <line class="dg-line" x1={b.x + bw} y1={cy} x2={blocks[i + 1].x - 2} y2={cy} marker-end={ar('ink')}></line>}
+    </g>
+  ))}
+  <!-- skip connections -->
+  <polyline class="dg-line-muted" points="470,118 470,112 742,112 742,118" fill="none" marker-end={ar('muted')}></polyline>
+  <polyline class="dg-line-muted" points="538,148 538,136 674,136 674,146" fill="none" marker-end={ar('muted')}></polyline>
+  <text class="dg-t dg-t-muted dg-t-sm" x="606" y="106" text-anchor="middle">skip connections</text>
+
+  <!-- conditioning (dashed) -->
+  <polyline class="dg-line dg-dash" points="372,322 372,364 742,364" fill="none"></polyline>
+  <circle class="dg-fill-ink" cx="372" cy="322" r="3"></circle>
+  {blocks.map((b) => <line class="dg-line dg-dash" x1={b.x + bw / 2} y1="364" x2={b.x + bw / 2} y2={cy + b.h / 2 + 2} marker-end={ar('ink')}></line>)}
+  <text class="dg-t dg-t-sm" x="606" y="384" text-anchor="middle">conditioning at every layer</text>
+
+  <!-- output arrow -->
+  <polyline class="dg-line" points="762,215 828,215" marker-end={ar('ink')}></polyline>
+
+  <!-- feedback loop -->
+  <path class="dg-line-accent" d="M 770,398 C 730,448 330,448 290,398" fill="none" marker-end={ar('accent')}></path>
+  <text class="dg-t dg-t-accent dg-t-sm" x="530" y="422" text-anchor="middle">T denoising steps</text>
+
+  <!-- ============ RIGHT: denoised chunk ============ -->
+  <text class="dg-t dg-math" style="font-size:18px" x="905" y="118" text-anchor="middle"><Rich text="a_{t:t+H}" /></text>
+  <g transform="translate(857 130)">
+    {clean.map((c) => <rect class="dg-fill-accent" x={c.c * 14} y={c.r * 5.5} width="13" height="5" fill-opacity={c.o.toFixed(2)}></rect>)}
+  </g>
+  <text class="dg-t dg-t-muted dg-t-sm" x="905" y="236" text-anchor="middle">clean chunk</text>
+  <text class="dg-t dg-t-muted dg-t-sm" x="905" y="254" text-anchor="middle">H steps × 6 joints</text>
+</svg>

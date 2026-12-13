@@ -19,7 +19,7 @@ const { number, caption, maxWidth } = Astro.props;
     </div>
   </div>
   {caption && (
-    <figcaption class="mt-2.5 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+    <figcaption class="mt-2.5 text-[13px] leading-relaxed text-neutral-600 dark:text-neutral-400">
       {number !== undefined && <span class="font-mono font-medium text-neutral-700 dark:text-neutral-300 mr-1.5">Figure {number}.</span>}
       {caption}
     </figcaption>

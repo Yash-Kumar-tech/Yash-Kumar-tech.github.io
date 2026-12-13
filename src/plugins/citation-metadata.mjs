@@ -66,6 +66,55 @@ export const KNOWN_CITATIONS = {
     venue: 'ICRA 2024, pp. 16961–16969',
     url: undefined,
   },
+  '1312.6114': {
+    title: 'Auto-Encoding Variational Bayes',
+    authors: 'Diederik P. Kingma, Max Welling',
+    year: 2013,
+    venue: 'arXiv:1312.6114',
+    url: 'https://arxiv.org/abs/1312.6114',
+  },
+  kingma2013auto: {
+    title: 'Auto-Encoding Variational Bayes',
+    authors: 'Diederik P. Kingma, Max Welling',
+    year: 2013,
+    venue: 'arXiv:1312.6114',
+    url: 'https://arxiv.org/abs/1312.6114',
+  },
+  ho2020denoising: {
+    title: 'Denoising Diffusion Probabilistic Models',
+    authors: 'Jonathan Ho, Ajay Jain, Pieter Abbeel',
+    year: 2020,
+    venue: 'NeurIPS 2020, vol. 33, pp. 6840–6851',
+    url: 'https://proceedings.neurips.cc/paper_files/paper/2020/file/4c5bcfec8584af0d967f1ab10179ca4b-Paper.pdf',
+  },
+  '2304.13705': {
+    title: 'Learning Fine-Grained Bimanual Manipulation with Low-Cost Hardware',
+    authors: 'Tony Z. Zhao, Vikash Kumar, Sergey Levine, Chelsea Finn',
+    year: 2023,
+    venue: 'arXiv:2304.13705',
+    url: 'https://arxiv.org/abs/2304.13705',
+  },
+  zhao2023learning: {
+    title: 'Learning Fine-Grained Bimanual Manipulation with Low-Cost Hardware',
+    authors: 'Tony Z. Zhao, Vikash Kumar, Sergey Levine, Chelsea Finn',
+    year: 2023,
+    venue: 'arXiv:2304.13705',
+    url: 'https://arxiv.org/abs/2304.13705',
+  },
+  '2303.04137': {
+    title: 'Diffusion Policy: Visuomotor Policy Learning via Action Diffusion',
+    authors: 'Cheng Chi, Zhenjia Xu, Siyuan Feng, Eric Cousineau, Yilun Du, Benjamin Burchfiel, Russ Tedrake, Shuran Song',
+    year: 2025,
+    venue: 'The International Journal of Robotics Research, vol. 44, no. 10-11, pp. 1684–1704',
+    url: 'https://arxiv.org/abs/2303.04137',
+  },
+  chi2025diffusion: {
+    title: 'Diffusion Policy: Visuomotor Policy Learning via Action Diffusion',
+    authors: 'Cheng Chi, Zhenjia Xu, Siyuan Feng, Eric Cousineau, Yilun Du, Benjamin Burchfiel, Russ Tedrake, Shuran Song',
+    year: 2025,
+    venue: 'The International Journal of Robotics Research, vol. 44, no. 10-11, pp. 1684–1704',
+    url: 'https://arxiv.org/abs/2303.04137',
+  },
 };
 
 /**

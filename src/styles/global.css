@@ -12,7 +12,7 @@
     --border-color: #e5e7eb;
     --text-primary: #171717;
     --text-secondary: #404040;
-    --text-muted: #737373;
+    --text-muted: #525252;
     --link-color: #171717;
     --link-hover: #525252;
   }
@@ -23,7 +23,7 @@
     --border-color: #262626;
     --text-primary: #f5f5f5;
     --text-secondary: #a3a3a3;
-    --text-muted: #737373;
+    --text-muted: #a3a3a3;
     --link-color: #f5f5f5;
     --link-hover: #a3a3a3;
   }
@@ -114,10 +114,10 @@ pre.astro-code[data-language]::before {
   top: 0.5rem;
   right: 0.85rem;
   font-family: 'JetBrains Mono', monospace;
-  font-size: 0.65rem;
+  font-size: 0.7rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: #737373;
+  color: #a3a3a3;
   pointer-events: none;
   user-select: none;
 }
@@ -130,7 +130,7 @@ pre.astro-code[data-language]::before {
   border-width: 1px 1px 1px 3px;
   border-style: solid;
   line-height: 1.65;
-  font-size: 0.875rem;
+  font-size: 0.9375rem;
 }
 
 /* Note Callout (Amber tone) */
@@ -223,7 +223,7 @@ pre.astro-code[data-language]::before {
 
 .citation-badge {
   font-family: 'JetBrains Mono', monospace;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   color: #525252;
   text-decoration: underline;
   text-decoration-style: dotted;
@@ -330,7 +330,8 @@ pre.astro-code[data-language]::before {
   font-family: 'JetBrains Mono', monospace;
   font-size: 0.75rem;
 }
-.citation-venue { color: #8a8a8a; }
+.citation-venue { color: #525252; }
+.dark .citation-venue { color: #a3a3a3; }
 .citation-link {
   flex: none;
   color: #2563eb;
@@ -422,7 +423,7 @@ p code, li code {
 ------------------------------------------------------------------- */
 .dg {
   --dg-ink: #262626;
-  --dg-muted: #8a8a8a;
+  --dg-muted: #525252;
   --dg-faint: #d4d4d4;
   --dg-bg: #ffffff;
   --dg-surface: #f1f2f4;
@@ -440,7 +441,7 @@ p code, li code {
 }
 .dark .dg {
   --dg-ink: #e5e5e5;
-  --dg-muted: #8a8a8a;
+  --dg-muted: #a3a3a3;
   --dg-faint: #404040;
   --dg-bg: #111010;
   --dg-surface: #1f1f1f;
@@ -505,3 +506,73 @@ p code, li code {
 .dg-badge { fill: var(--dg-surface); stroke: var(--dg-muted); stroke-width: 1.2; }
 .dg-box { fill: none; stroke: var(--dg-ink); stroke-width: 1.5; }
 .dg-box-accent { fill: var(--dg-accent-soft); stroke: var(--dg-accent); stroke-width: 1.5; }
+
+/* ---------------------------------------------------------------------------
+   Algorithm blocks (```algorithm fences, see src/plugins/remark-algorithm.mjs)
+   --------------------------------------------------------------------------- */
+.algorithm {
+  --alg-rule: rgb(38 38 38);
+  --alg-muted: rgb(115 115 115);
+  margin: 2rem 0;
+  border-top: 2px solid var(--alg-rule);
+  border-bottom: 2px solid var(--alg-rule);
+  font-family: ui-serif, Georgia, "Times New Roman", serif;
+  font-size: 1rem;
+  line-height: 1.55;
+  overflow-x: auto;
+}
+.dark .algorithm {
+  --alg-rule: rgb(212 212 212);
+  --alg-muted: rgb(163 163 163);
+}
+@media (min-width: 1024px) {
+  .algorithm { margin-left: -4rem; margin-right: -4rem; }
+}
+.algorithm-head {
+  padding: 0.35rem 0.25rem;
+  border-bottom: 1px solid var(--alg-rule);
+}
+.algorithm-label { margin-right: 0.75rem; }
+.algorithm-title { font-weight: 500; }
+.algorithm-body {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(10rem, 34%);
+  column-gap: 0.75rem;
+  padding: 0.4rem 0.25rem;
+}
+.algorithm-row { display: contents; }
+.algorithm-no {
+  color: var(--alg-muted);
+  font-size: 0.8em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  padding-top: 0.12em;
+}
+.algorithm-code { padding-left: calc(var(--depth, 0) * 1.5rem); }
+.algorithm-wide { grid-column: 2 / 4; }
+.algorithm-comment {
+  color: var(--alg-muted);
+  padding-left: 0.5rem;
+}
+.algorithm-tri { margin-right: 0.45rem; font-size: 0.8em; }
+.algorithm-sc { font-variant: small-caps; letter-spacing: 0.02em; }
+.algorithm-code-inline {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.88em;
+  background: none;
+  padding: 0;
+}
+.algorithm-code-inline::before,
+.algorithm-code-inline::after { content: none; }
+.algorithm strong { font-weight: 650; }
+@media (max-width: 720px) {
+  .algorithm-body { display: block; }
+  .algorithm-row { display: grid; grid-template-columns: 1.8rem minmax(0, 1fr); column-gap: 0.5rem; padding-bottom: 0.2rem; }
+  .algorithm-wide { grid-column: 2; }
+  .algorithm-comment { grid-column: 2; padding-left: calc(var(--depth, 0) * 1.5rem); }
+}
+
+/* Anchored headings clear the sticky site header (table of contents, heading links). */
+.prose :is(h2, h3, h4) {
+  scroll-margin-top: 5rem;
+}

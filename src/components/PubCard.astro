@@ -143,34 +143,29 @@ const pubId = 'pub-' + Math.random().toString(36).substring(2, 9);
 </div>
 
 <script is:inline>
-  function setupPubInteractions() {
-    document.querySelectorAll('.toggle-bib-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const targetId = btn.getAttribute('data-target');
+  if (!window.__pubInteractionsBound) {
+    window.__pubInteractionsBound = true;
+    document.addEventListener('click', async (e) => {
+      const target = e.target;
+      if (!(target instanceof Element)) return;
+
+      const toggleBtn = target.closest('.toggle-bib-btn, .toggle-audio-btn');
+      if (toggleBtn) {
+        const targetId = toggleBtn.getAttribute('data-target');
         if (targetId) {
           const el = document.getElementById(targetId);
           if (el) el.classList.toggle('open');
         }
-      });
-    });
+        return;
+      }
 
-    document.querySelectorAll('.toggle-audio-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const targetId = btn.getAttribute('data-target');
-        if (targetId) {
-          const el = document.getElementById(targetId);
-          if (el) el.classList.toggle('open');
-        }
-      });
-    });
-
-    document.querySelectorAll('.copy-bib-btn').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const text = btn.getAttribute('data-bibtex');
+      const copyBtn = target.closest('.copy-bib-btn');
+      if (copyBtn) {
+        const text = copyBtn.getAttribute('data-bibtex');
         if (!text) return;
         try {
           await navigator.clipboard.writeText(text);
-          const label = btn.querySelector('.copy-label');
+          const label = copyBtn.querySelector('.copy-label');
           if (label) {
             label.textContent = 'copied ✓';
             setTimeout(() => {
@@ -180,10 +175,7 @@ const pubId = 'pub-' + Math.random().toString(36).substring(2, 9);
         } catch (err) {
           console.error(err);
         }
-      });
+      }
     });
   }
-
-  setupPubInteractions();
-  document.addEventListener('astro:after-swap', setupPubInteractions);
 </script>

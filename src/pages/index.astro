@@ -25,11 +25,13 @@ const projects = [
     status: 'active',
   },
   {
-    title: 'Image-Search',
+    title: 'SteerLM',
     description:
-      'Desktop visual search engine combining ChromaDB vector embeddings, SQLite metadata indexing, and on-device Vision-Language Models for semantic photo querying.',
-    techStack: ['python', 'chromadb', 'pytorch', 'vlm'],
-    githubUrl: 'https://github.com/Yash-Kumar-tech/Image-Search',
+      'Browser-native token steering workbench for SmolLM2-135M via ONNX Runtime Web, injecting cross-attention bias toward or away from target concepts in real time.',
+    techStack: ['typescript', 'onnx', 'webgpu', 'llm'],
+    githubUrl: 'https://github.com/Yash-Kumar-tech/steer-lm-web',
+    demoUrl: 'https://yash-kumar-tech.github.io/steer-lm-web/',
+    blogUrl: '/blog/2026-12-steer-lm',
     status: 'open-source',
   },
 ];
@@ -44,7 +46,7 @@ const projects = [
 
     <div class="space-y-4 text-base sm:text-[17px] text-neutral-700 dark:text-neutral-300 leading-relaxed">
       <p>
-        I'm a Ph.D. student in Computer Science & Engineering at <a href="https://www.iiit.ac.in/" target="_blank" rel="noopener noreferrer" class="prose-link">IIIT Hyderabad</a>, advised by <a href="https://faculty.iiit.ac.in/~vgandhi/" target="_blank" rel="noopener noreferrer" class="prose-link">Dr. Vineet Gandhi</a> at the Centre for Visual Information Technology (CVIT).
+        I'm a Ph.D. student in Computer Science & Engineering at <a href="https://www.iiit.ac.in/" target="_blank" rel="noopener noreferrer" class="prose-link">IIIT Hyderabad</a>, advised by <a href="https://vineet-gandhi.github.io/" target="_blank" rel="noopener noreferrer" class="prose-link">Dr. Vineet Gandhi</a> at the Centre for Visual Information Technology (CVIT).
       </p>
       <p>
         My research focuses on <strong>Speech AI</strong>, particularly atypical speech restoration and silent speech interfaces (ultrasound-to-speech). Alongside research, I build high-performance systems and ML inference backends in <strong>Rust, C++, and PyTorch</strong>.
@@ -118,6 +120,8 @@ const projects = [
             description={proj.description}
             techStack={proj.techStack}
             githubUrl={proj.githubUrl}
+            demoUrl={proj.demoUrl}
+            blogUrl={proj.blogUrl}
             status={proj.status}
           />
         ))

@@ -1,0 +1,120 @@
+---
+/** Figure 5.1 — pi_0 architecture: VLM backbone + action expert, flow-matching refinement. */
+import DiagramDefs from './DiagramDefs.astro';
+import Rich from './Rich.astro';
+const uid = 'pz';
+const ar = (t: string) => `url(#${uid}-arrow-${t})`;
+
+const rnd = (i: number) => {
+  const x = Math.sin(i * 12.9898 + 7.77) * 43758.5453;
+  return x - Math.floor(x);
+};
+const noisy = Array.from({ length: 6 * 12 }, (_, i) => ({ r: Math.floor(i / 12), c: i % 12, o: 0.12 + 0.78 * rnd(i) }));
+const clean = Array.from({ length: 6 * 24 }, (_, i) => {
+  const r = Math.floor(i / 24);
+  const c = i % 24;
+  return { r, c, o: 0.15 + 0.75 * (0.5 + 0.5 * Math.sin(c / (3 + r * 0.7) + r * 1.4)) };
+});
+const bars = [0.5, 0.9, 0.7, 0.4, 1, 0.6];
+
+const TOP = 256; // trapezoid tops
+const TH = 46;
+const trap = (cx: number, w = 90) => {
+  const x = cx - w / 2;
+  return `${x},${TOP + TH} ${x + w},${TOP + TH} ${x + w - 14},${TOP} ${x + 14},${TOP}`;
+};
+const brace = (x1: number, x2: number) => {
+  const c = (x1 + x2) / 2;
+  return `M ${x1},246 Q ${x1},238 ${x1 + 8},238 L ${c - 8},238 Q ${c},238 ${c},230 Q ${c},238 ${c + 8},238 L ${x2 - 8},238 Q ${x2},238 ${x2},246`;
+};
+const camera = (x: number, y: number) => ({ x, y });
+const images = [130, 240, 400];
+const lang = 520;
+const qx = 685;
+const ax = 815;
+---
+<svg class="dg" viewBox="0 0 1000 440" role="img" aria-label="Architecture of pi zero. A top bar of two adjoining transformer blocks: a VLM backbone and a smaller action expert. The action expert outputs a clean denoised action chunk and has a curved loop for iterative flow-matching refinement. Below, image embeddings and a language embedding, grouped under T i, feed the VLM backbone; a proprioceptive state embedding q, group T q, and a noisy action chunk embedding a, group T a, feed the action expert." xmlns="http://www.w3.org/2000/svg">
+  <title>pi_0 architecture</title>
+  <DiagramDefs uid={uid} />
+
+  <!-- output chunk -->
+  <text class="dg-t dg-math" style="font-size:18px" x="730" y="24" text-anchor="middle"><Rich text="a_{t:t+H}" /></text>
+  <g transform="translate(634 34)">
+    {clean.map((c) => <rect class="dg-fill-amber" x={c.c * 8} y={c.r * 9} width="7.4" height="8.4" fill-opacity={c.o.toFixed(2)}></rect>)}
+  </g>
+  <line class="dg-line-amber" x1="730" y1="128" x2="730" y2="94" marker-end={ar('amber')} style="stroke-width:2"></line>
+
+  <!-- expert bars -->
+  <rect class="dg-node-accent" x="70" y="130" width="540" height="70" rx="10"></rect>
+  <text class="dg-t dg-t-accent dg-bold" style="font-size:18px" x="340" y="172" text-anchor="middle">VLM Backbone</text>
+  <rect class="dg-node-amber" x="622" y="130" width="258" height="70" rx="10"></rect>
+  <text class="dg-t dg-bold" style="font-size:18px" x="751" y="158" text-anchor="middle">Action Expert</text>
+  <text class="dg-t dg-math" style="font-size:16px" x="751" y="182" text-anchor="middle"><Rich text="p_θ(a_{t:t+H} | o_t)" /></text>
+
+  <!-- flow-matching refinement loop -->
+  <path class="dg-line-amber" d="M 882,152 C 946,140 946,196 882,184" fill="none" marker-end={ar('amber')} style="stroke-width:2"></path>
+  <text class="dg-t dg-t-sm dg-t-amber" x="925" y="124" text-anchor="middle">flow matching</text>
+  <text class="dg-t dg-t-sm dg-t-amber" x="925" y="212" text-anchor="middle">N steps</text>
+
+  <!-- groups: braces + trapezoids -->
+  <g>
+    <path class="dg-line-muted" d={brace(85, 570)} fill="none"></path>
+    <line class="dg-line-accent" x1="327" y1="229" x2="327" y2="203" marker-end={ar('accent')}></line>
+    <text class="dg-t dg-t-accent dg-math" style="font-size:17px" x="338" y="222"><Rich text="T_i" /></text>
+  </g>
+  <g>
+    <path class="dg-line-muted" d={brace(640, 730)} fill="none"></path>
+    <line class="dg-line-amber" x1="685" y1="229" x2="685" y2="203" marker-end={ar('amber')}></line>
+    <text class="dg-t dg-t-amber dg-math" style="font-size:17px" x="696" y="222"><Rich text="T_q" /></text>
+  </g>
+  <g>
+    <path class="dg-line-muted" d={brace(770, 860)} fill="none"></path>
+    <line class="dg-line-amber" x1="815" y1="229" x2="815" y2="203" marker-end={ar('amber')}></line>
+    <text class="dg-t dg-t-amber dg-math" style="font-size:17px" x="826" y="222"><Rich text="T_a" /></text>
+  </g>
+
+  <!-- image embeddings + frames -->
+  {images.map((cx, i) => (
+    <g>
+      <polygon class="dg-node-accent" points={trap(cx)}></polygon>
+      <text class="dg-t dg-t-sm" x={cx} y={TOP + 20} text-anchor="middle">Image</text>
+      <text class="dg-t dg-t-sm" x={cx} y={TOP + 36} text-anchor="middle">{i === 0 ? 'Emb 0' : i === 1 ? 'Emb i' : 'Emb n'}</text>
+      <line class="dg-line" x1={cx} y1="326" x2={cx} y2={TOP + TH + 2} marker-end={ar('ink')}></line>
+      <g transform={`translate(${cx - 32} 330)`}>
+        <rect class="dg-box" width="64" height="44" rx="3" style="fill:var(--dg-bg)"></rect>
+        <line class="dg-line-muted dg-thin" x1="4" y1="34" x2="60" y2="34"></line>
+        <line class="dg-link" x1="10" y1="30" x2="26" y2="16" style="stroke-width:3"></line>
+        <line class="dg-link" x1="26" y1="16" x2="42" y2="24" style="stroke-width:3"></line>
+        <circle class="dg-ee" cx="42" cy="24" r="3"></circle>
+        <rect class="dg-node-warn" x="46" y="26" width="8" height="8" rx="1"></rect>
+      </g>
+    </g>
+  ))}
+  <text class="dg-t dg-t-muted" style="font-size:20px" x="320" y="286" text-anchor="middle">⋯</text>
+
+  <!-- language -->
+  <polygon class="dg-node-accent" points={trap(lang, 104)}></polygon>
+  <text class="dg-t dg-t-sm" x={lang} y={TOP + 20} text-anchor="middle">Language</text>
+  <text class="dg-t dg-t-sm" x={lang} y={TOP + 36} text-anchor="middle">Embedding</text>
+  <line class="dg-line" x1={lang} y1="352" x2={lang} y2={TOP + TH + 2} marker-end={ar('ink')}></line>
+  <text class="dg-t dg-t-sm dg-mono" x={lang} y="372" text-anchor="middle">"Pick up</text>
+  <text class="dg-t dg-t-sm dg-mono" x={lang} y="390" text-anchor="middle">the box"</text>
+
+  <!-- q embedding + state vector -->
+  <polygon class="dg-node-amber" points={trap(qx)}></polygon>
+  <text class="dg-t dg-t-sm" x={qx} y={TOP + 20} text-anchor="middle">q</text>
+  <text class="dg-t dg-t-sm" x={qx} y={TOP + 36} text-anchor="middle">Emb</text>
+  <line class="dg-line" x1={qx} y1="326" x2={qx} y2={TOP + TH + 2} marker-end={ar('ink')}></line>
+  {bars.map((v, i) => <rect class="dg-fill-ink" x={qx - 34 + i * 12} y={372 - v * 36} width="8" height={v * 36} rx="1"></rect>)}
+  <text class="dg-t dg-math" style="font-size:17px" x={qx} y="396" text-anchor="middle"><Rich text="q_t" /></text>
+
+  <!-- a embedding + noisy chunk -->
+  <polygon class="dg-node-amber" points={trap(ax)}></polygon>
+  <text class="dg-t dg-t-sm" x={ax} y={TOP + 20} text-anchor="middle">a</text>
+  <text class="dg-t dg-t-sm" x={ax} y={TOP + 36} text-anchor="middle">Emb</text>
+  <line class="dg-line" x1={ax} y1="326" x2={ax} y2={TOP + TH + 2} marker-end={ar('ink')}></line>
+  <g transform={`translate(${ax - 42} 332)`}>
+    {noisy.map((c) => <rect class="dg-fill-amber" x={c.c * 7} y={c.r * 7} width="6.4" height="6.4" fill-opacity={c.o.toFixed(2)}></rect>)}
+  </g>
+  <text class="dg-t dg-math" style="font-size:17px" x={ax} y="396" text-anchor="middle"><Rich text="ã_{t:t+H}" /></text>
+</svg>

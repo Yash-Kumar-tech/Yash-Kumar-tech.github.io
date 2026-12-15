@@ -1,0 +1,238 @@
+---
+title: "Part 5: Generalist Robot Policies & VLAs"
+author: "Francesco Capuano, Caroline Pascal, Adil Zouitine, Thomas Wolf, Michel Aractingi"
+status: "Read"
+tags: ["Robotics", "VLA", "Multimodal", "LeRobot"]
+description: "Section 5 of Robot Learning: A Tutorial — preliminaries, Vision-Language-Action (VLA) models, pi0, and SmolVLA."
+url: "https://arxiv.org/abs/2510.12403"
+year: 2025
+type: "Paper"
+pubDate: 2026-12-02
+series:
+  name: "Robot Learning: A Tutorial (LeRobot)"
+  order: 5
+---
+
+import Figure from '../../../components/diagrams/Figure.astro';
+import PiZeroArch from '../../../components/diagrams/PiZeroArch.astro';
+import SmolVlaArch from '../../../components/diagrams/SmolVlaArch.astro';
+
+Large-scale open datasets and expressive, stable architectures have enabled generalist robot policies: multi-task models that follow natural-language instructions across diverse environments and robot embodiments.
+
+
+
+## 5.1 Preliminaries: Models and Data
+Unlike the abundant, task-agnostic web-scale text and image datasets, robotics data is tied to specific hardware, tasks and environments - making datasets expensive to collect and notoriously heterogeneous across human demonstrators. Naively mixing data across embodiments can cause negative transfer when control strategies conflict, which historically forced the field towards narrow specialist policies that fail outside their training setup. 
+
+A Vision-Language-Action (VLA) model casts robot control as a language-modeling problem - Visual Question Answering (VQA) to be specific - by sharing the language token space with 8-bit discrete action tokens ($256 = 2^8$ bins for a 6-DoF arm). \cite{brohan2023rt} co-fine-tune large VLMs on a mix of web VQA and robotics data so the policy can ground unseen objects and instructions in internet-scale semantic knowledge.
+
+To bridge this embodiment gap, **Open-X Embodiment** aggregated 60 datasets across 22 embodiments and 21 institutions into 1.4M open trajectories, showing that a single multi-embodiment model can outperform single-embodiment specialists. Alongside large centralized datasets like **DROID** (75k+ in-the-wild human demonstrations), decentralized community datasets are now growing rapidly. Building on Open-X, **OpenVLA** projects visual features from a pretrained vision encoder into a Llama2-7B backbone to predict 256-bin discrete action tokens. 
+
+## 5.2 Modern Vision-Language-Action (VLA) Models
+Modern VLAs such as $\pi_0$ \cite{black2024pi_0} and SmolVLA use a unified transformer architecture with disjoint sets of weights (experts) for visual-semantic understanding and motor control. Specifically, they pair a VLM backbone with action-specific modules that (1) model continuous action distributions $p(a_{t:t+H_a}|o_t)$ directly - avoiding discrete action tokenization - and (2) use action chunking to curb compounding errors on non i.i.d. data (e.g., demonstrations).
+
+This design brings three key advantages:
+1. **Semantic transfer**: Internet-scale VLM backbones supply visual and linguistic world knowledge out of the box.
+2. **Multimodal continuous control**: Generative action heads capture rich, multimodal action distributions in big-data regimes.
+3. **Compute efficiency**: Separating perception and control into MoE experts reduces runtime overhead.
+
+This new paradigm has been at the core of some of the most capable generalist policies developed to date.
+
+### 5.2.1 VLMs for VLAs
+Pretraining on vast, internet-scale data teaches VLMs to link visual patterns with language - encoding object properties and spatial relationships without per-task labels. Using a VLM as the perceptual backbone lets VLAs ground natural-language instructions in visual scenes and generalize to novel objects, while recent work trims training cost via smaller, more diverse datasets or parameter-efficient adaptation. 
+
+## 5.3 $\pi_0$
+<Figure number="5.1" caption="The π_0 architecture, as in Black et al. (2024). Vision and language tokens are routed to a VLM backbone which is prevented from attending robot proprioceptive states and action tokens, which are instead routed to a smaller subset of weights within the architecture referred to as the action expert. The architecture is trained with Flow Matching on 10M+ trajectories from a mixture of closed and openly available datasets.">
+  <PiZeroArch />
+</Figure>
+$\pi_0$ pairs a 2.6B parameter VLM backbone $f_\phi$ (Gemma 2.6B, late-fusing multi-view images $[\{I_t\}_{t=1}^n]$ and instruction $\ell_t$) with a 300M-parameter action expert $v_\theta$ trained from scratch to process proprioception $q_t$ and noisy action chunks $a_{t:t+H_a}^\tau$. Both experts keep disjoint weights for their QKV projections and interact solely through shared self-attention layers; the VLM's outputs are discarded, while the action expert regresses the flow-matching vector field. To prevent out-of-distribution robotics tokens from corrupting the pretrained VLM, $\pi_0$ applies a blockwise causal attention mask $\bold{A}$ across three token blocks - image/language ($\mathcal{T}_i$), proprioception ($\mathcal{T}_q$) and actions ($\mathcal{T}_a$) - with bidirectional attention inside each block and causal masking across blocks. 
+
+$$
+\mathbf{A} = \begin{array}{r} \\ \mathcal{T}_i \\ \mathcal{T}_q \\ \mathcal{T}_a \end{array} \!\! \begin{array}{c} \begin{matrix} \mathcal{T}_i & \mathcal{T}_q & \mathcal{T}_a \end{matrix} \\ \begin{pmatrix} \mathbf{1} & \mathbf{0} & \mathbf{0} \\ \mathbf{1} & \mathbf{1} & \mathbf{0} \\ \mathbf{1} & \mathbf{1} & \mathbf{1} \end{pmatrix} \end{array}, \quad \mathbf{1} : \text{Bidirectional Attention}, \; \mathbf{0} : \text{Masked Attention}
+$$
+
+{/* Intra-block bidirectional attention allows tokens to communicate freely, while inter-block communication is mediated by the attention mask $\bold{A}$. Blockwise causal masking effectively prevents the pre-trained perception-language tokens from attending to robotics-tokens, likely out-of-distribution for VLM backbones traditionally trained on large corpora of internet, non-robotics data.  */}
+Since $\mathcal{T}_i$ cannot attend to $\mathcal{T}_q$ or $\mathcal{T}_a$ (and $\mathcal{T}_q$ cannot attend to $\mathcal{T}_a$), their keys and values can be cached across denoising steps at inference time. 
+
+In $\pi_0$, both the VLM backbone and action expert are updated using a flow matching loss to minimize:
+$$
+\mathcal{L}(\phi,\theta)=\mathbb{E}_{\tau,\epsilon,o_t,a_{t:t+H_a}}[\|v_\theta(\underbrace{\tau a_{t:t+H_a}+(1-\tau)\epsilon}_{\tilde{a}_{t:t+H_a}}, o_t, \tau)-(\epsilon-a_{t:t+H_a})\|^2], \\
+\tau\sim\operatorname{Beta}_{[0, s]}(1.5, 1), \epsilon\sim\mathcal{N}(\bold{0, I}), o_t, a_{t:t+H_a}\sim\mathcal{D}
+$$
+Both $\phi$ and $\theta$ are updated by these flow-matching gradients - though later work shows that failing to insulate the pretrained VLM from flow-matching gradients actually harms performance.
+
+At runtime, inference is performed by iteratively refining action chunks while numerically forward-integrating the vector field predicted by the action expert:
+$$
+a_{t:t+H_a}^{\tau+\delta}=a_{t:t+H_a}^\tau + \delta v_\theta(a_{t:t+H_a}^\tau, o_t)
+$$
+Each action token embeds a noisy action $a_i^\tau\in a_{t:t+H_a}^\tau$ alongside a sinusoidal encoding of the flow process timestep $\tau$; the action expert then applies bidirectional attention across all $H_a$ action tokens while attending to $\mathcal{T}_i$ and $\mathcal{T}_q$.
+
+In contrast to standard flow matching pipelines, $\tau$ is not sampled from a uniform distribution $\tau\sim\mathcal{U}([0, 1])$ but from $\tau\sim\operatorname{Beta}(1.5, 1)$, defined on the $[0, s], s\lt 1$ support. This emphasizes higher noise levels during training, allowing it to focus on learning to reconstruct the mean of the data distribution $\mathbb{E}[a_{t:t+H_a}|o_t]$ over an identity map during training. To further optimize performance and reduce inference time, they propose reducing the support of the timestep distribution to $[0, s], s\lt 1$, as for any forward-integration step size $\delta=1-s$ timesteps above $s$ are never sampled at inference time.
+
+$\pi_0$ trains on **the $\pi$ dataset**, combining open datasets (Open-X and DROID) with private teleoperated dexterous demonstrations spanning 7 robot configurations and 68 tasks. 
+Pretraining on the $\pi$ dataset and fine-tuning on narrower, high-quality task data consistently outperforms a $\pi_0^\text{scratch}$ baseline, enabling fluent multi-stage behavior. The authors attribute this to failure recovery: curated task demos rarely include near-failure states, whereas diverse, large-scale pretraining data supplies those recovery behaviors.
+
+Cross-embodiment control across both mobile and static manipulators is handled by outputting actions at the dataset's maximum action dimension (zero-padding robots with fewer DoFs) and fixing 3 camera slots (masking unused views when fewer cameras are present).
+
+Below, we load the pretrained `PI0Policy`, wire up three camera views and language task conditioning on an `SO100Follower` robot, and run closed-loop chunked inference.
+
+#### Code 1. Using $\pi_0$
+```python
+import torch
+
+from lerobot.cameras.opencv.configuration_opencv import OpenCVCameraConfig
+from lerobot.datasets.utils import hw_to_dataset_features
+from lerobot.policies.factory import make_pre_post_processors
+from lerobot.policies.pi0.modeling_pi0 import PI0Policy
+from lerobot.policies.utils import build_inference_frame, make_robot_action
+from lerobot.robots.so100_follower.config_so100_follower import SO100FollowerConfig
+from lerobot.robots.so100_follower.so100_follower import SO100Follower
+
+MAX_EPISODES, MAX_STEPS_PER_EPISODE = 5, 20
+
+device = torch.device("cuda")
+modelId = "lerobot/pi0_base"
+
+model = PI0Policy.from_pretrained(modelId)
+
+preprocess, postprocess = make_pre_post_processors(
+  model.config,
+  modelId,
+  preprocessor_overrides = {"device_processor": {"device": "cuda"}},
+  # Cuda is the default if available, but over-ride here can be used to set another device
+)
+
+followerPort = ...
+followerId = ...
+
+cameraConfig = {
+  "base_0_rgb": OpenCVCameraConfig(index_or_path = 0, width = 640, height = 480, fps = 30),
+  "left_wrist_0_rgb": OpenCVCameraConfig(index_or_path = 1, width = 640, height = 480, fps = 30),
+  "right_wrist_0_rgb": OpenCVCameraConfig(index_or_path = 2, width = 640, height = 480, fps = 30),
+}
+
+robotCfg = SO100FollowerConfig(port = followerPort, id = followerId, cameras = cameraConfig)
+robot = SO100Follower(robotCfg)
+robot.connect()
+
+task = ... # Text description of the task
+robotType = ... # E.g. "so100_follower" for multi-embodiment datasets
+
+# Match the raw observation keys to the keys expected by the policy
+actionFeatures = hw_to_dataset_features(robot.action_features, "action")
+obsFeatures = hw_to_dataset_features(robot.observation_features, "observation")
+datasetFeatures = { **actionFeatures, **obsFeatures }
+
+for _ in range(MAX_EPISODES):
+  for _ in range(MAX_STEPS_PER_EPISODE):
+    obs = robot.get_observation()
+    obsFrame = build_inference_frame(
+      obs,
+      datasetFeatures,
+      device,
+      task = task,
+      robot_type = robotType
+    )
+
+    obs = preprocess(obsFrame)
+
+    action = model.select_action(obs)
+    action = postprocess(action)
+    action = make_robot_action(action, datasetFeatures)
+    robot.send_action(action)
+
+  print("Episode finished, starting new episode")
+```
+
+## 5.4 SmolVLA
+<Figure number="5.2" caption="The SmolVLA architecture, as in Shukor et al. (2025). SmolVLA is a compact MoE model trained with flow matching to denoise action chunks. Vision and language tokens are fed to a VLM backbone, and share information with the proprioceptive and action tokens via the attention mechanism. The action expert interleaves SA and CA layers for further conditioning on the visual features from the VLM backbone. SmolVLA skips computations and reduces the visual tokens, resulting in 6x less memory usage than π_0 (450M parameters vs. π_0's 3.3B).">
+  <SmolVlaArch />
+</Figure>
+SmolVLA is a fully open-source VLA effort that releases not just model weights but also community training datasets and training recipes. 
+
+While encouraging efforts like $\pi_0$ demonstrate the feasibility of open VLA systems, they remain:
+1. large and compute-intensive and 
+2. dependent on closed datasets collected via centralized efforts on costly robotic platforms, which ultimately hinders the accessibility of the method altogether.
+
+SmolVLA mitigates both by:
+1. prioritizing a compact, compute-efficient VLA design and 
+2. targeting community-contributed datasets on accessible robotic platforms such as the SO-100 and SO-101 arms.
+
+Like $\pi_0$, SmolVLA pairs a pretrained VLM backbone with a flow-matching action expert, but uses **SmolVLM-2** (a SigLIP vision encoder feeding a SmolLM2 decoder) for its compact footprint and native multi-image support. Its ~100M parameter action expert cuts the embedding width to $d_{v_\theta}=0.75d_\text{VLM}$, bringing the full model down to $450$M parameters compared to $\pi_0$'s $3.3$B. 
+
+SmolVLA feeds multi-view RGB images, a language instruction and proprioceptive states (projected to $d_\text{VLM}$) into the VLM backbone, while the action expert $v_\theta$ denoises the noisy chunk $\tilde{a}_{t:t+H_a}$.
+
+Compared to $\pi_0$, the action expert interleaves cross-attention (CA) and self-attention (SA) layers. While in the expert SA layers tokens are used to obtain queries, keys and values, CA layers use action tokens only as queries and instead project visual, language and proprioceptive tokens from the VLM backbone to a shared embedding space to then obtain keys and values. Notably, keys and values can be cached here as well, resulting in performance gains at inference time.
+
+SmolVLA also trims down both token and layer compute. First, it reduces visual tokens via pixel shuffling to a fixed budget of 64 tokens per frame, foregoing the tiling used during VLM pretraining for the sake of runtime efficiency. Second, it skips upper VLM layers, as only features from the first $N$ decoder layers, with $N = L/2$ (shown as layer $k$ in Figure 5.2), are consumed, providing a good speed-performance trade-off and effectively halving compute needs for a large part of SmolVLA. It also contributes an inference stack that decouples action prediction from execution for responsiveness on modest hardware.
+
+SmolVLA pretrains exclusively on 450+ community datasets, totaling 20k+ trajectories. Since instructions in community-contributed datasets can be noisy or missing, the authors re-annotate tasks with a small off-the-shelf VLM using frames sampled from the dataset, and standardize camera viewpoints by mapping sources to a consistent top/wrist/side ordering. At test time, similar to $\pi_0$, SmolVLA forward-integrates flow over 10 steps, resulting in fast inference. It proves effective across a range of both real-world and simulated environments, rivaling $\pi_0$ while being close to 40% faster and consuming 6x less memory.
+
+Similarly, `SmolVLAPolicy` plugs into the same `lerobot` inference pipeline with a compact two-camera setup and natural-language task prompting.
+
+#### Code 2. Using SmolVLA
+```python
+import torch
+
+from lerobot.cameras.opencv.configuration_opencv import OpenCVCameraConfig
+from lerobot.datasets.utils import hw_to_dataset_features
+from lerobot.policies.factory import make_pre_post_processors
+from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
+from lerobot.policies.utils import build_inference_frame, make_robot_action
+from lerobot.robots.so100_follower.config_so100_follower import SO100FollowerConfig
+from lerobot.robots.so100_follower.so100_follower import SO100Follower
+
+MAX_EPISODES, MAX_STEPS_PER_EPISODE = 5, 20
+
+device = torch.device("cuda")
+modelId = "lerobot/smolvla_base"
+model = SmolVLAPolicy.from_pretrained(modelId)
+
+preprocess, postprocess = make_pre_post_processors(
+  model.config,
+  modelId,
+  preprocessor_overrides = {'device_processor': {"device": "cuda"}},
+)
+
+followerPort = ...
+followerId = ...
+
+cameraConfig = {
+  "camera1": OpenCVCameraConfig(index_or_path = 0, width = 640, height = 480, fps = 30),
+  "camera2": OpenCVCameraConfig(index_or_path = 1, width = 640, height = 480, fps = 30),
+}
+
+robotCfg = SO100FollowerConfig(port = followerPort, id = followerId, cameras = cameraConfig)
+robot = SO100Follower(robotCfg)
+robot.connect()
+
+task = ... # Text description of the task
+robotType = ... # E.g. "so100_follower" for multi-embodiment datasets
+
+actionFeatures = hw_to_dataset_features(robot.action_features, "action")
+obsFeatures = hw_to_dataset_features(robot.observation_features, "observation")
+datasetFeatures = { **actionFeatures, **obsFeatures }
+
+for _ in range(MAX_EPISODES):
+  for _ in range(MAX_STEPS_PER_EPISODE):
+    obs = robot.get_observation()
+    obsFrame = build_inference_frame(
+      obs,
+      datasetFeatures,
+      device,
+      task = task,
+      robot_type = robotType
+    )
+    obs = preprocess(obsFrame)
+    action = model.select_action(obs)
+    action = postprocess(action)
+    action = make_robot_action(action, datasetFeatures)
+    robot.send_action(action)
+
+  print("Episode finished, starting new episode")
+```
+
+---
+
+### Series Wrap-Up
+Across these five parts, the tutorial traces the full arc of modern robot learning: from standardized datasets and hardware abstractions ([Part 1](/reading/robot-learning/01-intro-lerobot-dataset)) and classical kinematics/feedback control ([Part 2](/reading/robot-learning/02-classical-robotics)), to sample-efficient real-world RL ([Part 3](/reading/robot-learning/03-robot-rl)), generative imitation learning with VAEs, Diffusion, and async inference ([Part 4](/reading/robot-learning/04-robot-imitation-learning)), and finally compact, open-source Vision-Language-Action policies like $\pi_0$ and SmolVLA that scale across tasks and embodiments.

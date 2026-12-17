@@ -1,0 +1,172 @@
+---
+title: "Training–Inference Mismatch in LLM RL: Why On-Policy Isn't On-Policy (and How to Fix It)"
+description: "Synthesizing the failure mechanics behind training–inference mismatch collapse and comparing algorithmic fixes (TIS/MIS) against bitwise-exact systems solutions on GPU and TPU."
+pubDate: 2026-12-17
+category: "Systems & AI"
+tags: ["Reinforcement Learning", "LLM Systems", "vLLM", "SGLang", "Tunix"]
+---
+
+Modern LLM reinforcement learning pipelines decouple rollout generation from gradient updates: a high-throughput inference engine (such as vLLM or SGLang) samples trajectories, while a distributed training engine (such as FSDP, Megatron-LM, or JAX) computes losses and updates weights. Even when both sides load the exact same parameters $\theta$, subtle differences in CUDA/Pallas kernels, batch shapes, and floating-point accumulation cause the rollout and trainer log-probabilities to diverge—silently turning nominally on-policy RL off-policy and, in long-horizon reasoning runs, triggering sudden training collapse.
+
+**Attribution & Sources:** This post is a synthesis of empirical findings, bug investigations, and systems recipes published by five teams: **Yao, Liu et al.** \cite{yao2025offpolicy}, **Liu, Li et al.** \cite{liu2025collapse}, **Thinking Machines Lab (Tinker)** \cite{tinker2026zerotim}, **Google's Tunix team** \cite{tunix2026zerotim}, and **RadixArk / SGLang (Miles)** \cite{li2026trueonpolicy}. All experimental observations, bug reports, and benchmark numbers below come from their respective write-ups.
+
+---
+
+## 1. Why On-Policy RL Secretly Goes Off-Policy
+
+Consider REINFORCE as a minimal example. Ideally, the same policy $\pi(\theta)$ both samples rollouts and computes policy gradients:
+$$
+\theta \leftarrow \theta + \mu \cdot \underbrace{\mathbb{E}_{a \sim \pi(\theta)}}_{\text{rollout}}\!\left[R(a)\cdot \underbrace{\nabla_\theta \log \pi(a, \theta)}_{\text{training}}\right]
+$$
+Because rollout generation dominates wall-clock time, frameworks like VeRL pair an optimized inference engine (e.g., vLLM) with a separate training backend (e.g., FSDP). As Yao et al. \cite{yao2025offpolicy} formalized, this turns the update into:
+$$
+\theta \leftarrow \theta + \mu \cdot \mathbb{E}_{a \sim \pi_{\text{sampler}}(\theta)}\!\left[R(a)\cdot \nabla_\theta \log \pi_{\text{learner}}(a, \theta)\right]
+$$
+Even with identical weights $\theta$, $\pi_\text{vllm}$ and $\pi_\text{fsdp}$ assign noticeably different probabilities—and for certain tokens $a$, they can even make contradictory predictions such as $\pi_\text{vllm}(a, \theta) = 1$ while $\pi_\text{fsdp}(a, \theta) = 0$.
+
+More concretely, in ByteDance's multi-turn tool-integrated reasoning (TIR) GRPO runs on Qwen3-14B-Base (VeRL with AsyncvLLMServer + FSDP on L20 GPUs), the actual parameter update became \cite{liu2025collapse}:
+$$
+\mathbb{E}_{x\sim\mathcal{D},\, y\sim\pi_\theta^\text{vllm}(\bullet\mid x)}\!\left[R(x, y)\nabla_\theta \log \pi_\theta^\text{fsdp}(y\mid x)\right]
+\quad\text{vs.}\quad
+\mathbb{E}_{x\sim\mathcal{D},\, y\sim\pi_\theta^\text{fsdp}(\bullet\mid x)}\!\left[R(x, y)\nabla_\theta \log \pi_\theta^\text{fsdp}(y\mid x)\right]
+$$
+Standard RL debugging—verifying token-in-token-out agent loops, tuning Adam $\beta_1/\beta_2$, or advantage normalization—failed to stop the runs from collapsing.
+
+---
+
+## 2. Anatomy of an RL Collapse
+
+Liu, Li et al. \cite{liu2025collapse} measured the gap directly using `vllm-kl`, computed over model-generated tokens (excluding tool outputs):
+$$
+\mathbb{E}_{s\sim d_{\pi_\theta^\text{vllm}}}\!\left[\operatorname{KL}\!\left(\pi_\theta^\text{vllm}(\bullet\mid s)\,\|\,\pi_\theta^\text{fsdp}(\bullet\mid s)\right)\right]
+= \mathbb{E}_{s\sim d_{\pi_\theta^\text{vllm}},\, a\sim\pi_\theta^\text{vllm}(\bullet\mid s)}\!\left[\log \frac{\pi_\theta^\text{vllm}(a\mid s)}{\pi_\theta^\text{fsdp}(a\mid s)}\right]
+$$
+Five empirical findings explain why a tiny kernel gap escalates into full training collapse:
+
+1. **Spikes in `vllm-kl` track collapse:** Abnormal spikes in `vllm-kl` coincide directly with erratic entropy swings in $\pi_\theta^\text{fsdp}$ and sudden reward drops.
+2. **Mismatch concentrates in low-probability tokens:** Across batches grouped by mismatch (`<= 1e-3` on H20, `[1e-3, 2e-2]` and `[2e-2, 1e-1]` on L20), extreme $\log\pi_\theta^\text{fsdp} - \log\pi_\theta^\text{vllm}$ gaps cluster where $\pi_\theta^\text{vllm}$ is near zero. On L20s, FSDP routinely assigns orders-of-magnitude *lower* probability than vLLM to sampled low-probability tokens, causing perplexity and gradient norms to explode.
+3. **Out-of-distribution tool turns amplify mismatch:** Structured tool responses (e.g., `<python_output>` blocks) are OOD relative to pretraining/SFT data. Faced with unfamiliar context, the agent becomes uncertain and samples more low-probability tokens on non-first-round turns—making multi-turn agentic RL collapse earlier than single-turn tasks.
+4. **Hardware is a first-order variable:** Running identical code and hyperparameters across GPUs produced mismatch ordering `H20 < L20 < A100`. Resuming a failing L20 checkpoint directly on H20 GPUs kept gradient norms low and rewards stable around `0.6`, whereas continuing on L20 collapsed.
+5. **A two-stage feedback cascade:** Skipping high-`vllm-kl` batches showed that once a model enters a high-mismatch regime, it *keeps* generating high-mismatch batches. The authors hypothesize a feedback loop: RL updates push weights into numerically sensitive `bfloat16` regions, which amplifies kernel-driven rounding noise, which in turn produces biased/noisy gradients that push weights even deeper until collapse.
+
+### Bias vs. Variance Through an SGA Lens
+Analyzing policy optimization as Stochastic Gradient Ascent (SGA), Liu, Li et al. \cite{liu2025collapse} distinguish two failure modes:
+- **Bias (wrong direction):** Controlled by Total Variation distance ($D_{TV}$). In *uncontrolled* off-policy settings (persistent kernel, MoE routing, or hardware discrepancies $\Delta_{\max}$), token-level IS accumulates $O(T^2 \Delta_{\max})$ bias over horizon $T$.
+- **Variance (stalled progress):** Controlled by $\chi^2$-divergence. Naive sequence-level IS eliminates bias, but multiplying ratios across $T$ tokens induces exponential variance $O((1 + \bar{\chi}^2_{\max})^T)$. Because small $D_{TV}$ does not guarantee small $\chi^2$, standard PPO clipping alone cannot bound gradient explosions.
+
+---
+
+## 3. Algorithmic Fixes: Importance Sampling & Routing Replay
+
+When changing inference or training kernels is impractical, algorithmic corrections reweight or filter the off-policy gap directly in the loss.
+
+### Truncated Importance Sampling (TIS / Seq-TIS)
+To correct the mismatch without slowing down rollout engines, Yao et al. \cite{yao2025offpolicy} weight the gradient by the token-level importance ratio between learner and sampler:
+$$
+\rho_t = \frac{\pi_\text{learner}(a_t \mid s_t)}{\pi_\text{sampler}(a_t \mid s_t)} = \exp\big(\log \pi_\text{learner}(a_t \mid s_t) - \log \pi_\text{sampler}(a_t \mid s_t)\big)
+$$
+Because sharp engine disagreements can make $\rho_t$ blow up, **Truncated Importance Sampling (TIS)** caps the ratio from above at a threshold $C$:
+$$
+\rho_t^{\text{TIS}} = \min(\rho_t, C)
+$$
+Liu, Li et al. \cite{liu2025collapse} extend this to the sequence level (**Seq-TIS**), trading a small, bounded bias for controlled variance over long horizons.
+
+### Masked Importance Sampling (MIS)
+Instead of retaining extreme mismatch samples with a clipped weight, **Masked Importance Sampling (MIS / Trust-Region Masking)** \cite{liu2025collapse} zeroes out the loss contribution of tokens or sequences whose importance ratio exceeds the trust threshold ($\mathbb{I}[\rho \le C]$). This prevents severe kernel/OOD outliers from injecting destabilizing gradient spikes at all.
+
+### Asynchronous Staleness & MoE Routing Replay (R3)
+In asynchronous RL, the importance ratio reflects two distinct sources of drift: **weight lag** (tokens generated by slightly older parameters) and **kernel mismatch** at equal weights. On async Qwen3.6 runs, RadixArk \cite{li2026trueonpolicy} measured that standard kernels alone introduce `0.006–0.0095` per-token mismatch (disagreeing on 94–98% of tokens at lag 0). For Mixture-of-Experts models, **R3**—replaying the rollout's exact expert routing decisions in the trainer—eliminates the main source of heavy importance-weight tails.
+
+---
+
+## 4. Systems Fixes: Achieving Bitwise-Zero Mismatch (KL0 / TOP)
+
+Instead of compensating for mismatch in the loss, a second line of work eliminates it at the systems level so the trainer reproduces the rollout's FP32 log-probability bytes bit-for-bit.
+
+### Why Floating-Point Reduction Order Breaks Parity
+A parallel reduction is a tree of floating-point additions, and floating-point addition is **not associative**—changing the tree structure changes where rounding occurs. As Google's Tunix team \cite{tunix2026zerotim} illustrates, this effect is far sharper in `bfloat16` than `float32`:
+
+{/* TODO: Image: figure-1-reduction-trees.originla.png */}
+{/*
+Figure reconstruction description (`figure-1-reduction-trees.original.png`):
+Top header: "Adjacent bfloat16 values: 2.0 (0x4000) and 2.015625 (0x4001)".
+Two side-by-side binary addition trees over the same three leaves (`2.0`, `0.0078125`, `0.0078125`):
+- Left tree — "Add to 2.0 first":
+  1. `(2.0 + 0.0078125)` rounds to `2.0` (half-ULP rounded to even).
+  2. `(2.0 + 0.0078125)` rounds again to `2.0`.
+  - Final result (highlighted blue): `2.0` (`bf16 0x4000`).
+- Right tree — "Add the small values first":
+  1. `(0.0078125 + 0.0078125)` sums to `0.015625`.
+  2. `(2.0 + 0.015625)` reaches the next representable bfloat16 value `2.015625`.
+  - Final result (highlighted blue): `2.015625` (`bf16 0x4001`).
+*/}
+
+In LLM stacks, the sampler decodes token-by-token under dynamic batch sizes, while the trainer processes full sequences inside a differentiated graph—altering contraction tiles, collective reduction orders, and intermediate casts.
+
+### GPU Recipe: Tinker (KL0) & Miles + SGLang (TOP)
+Thinking Machines' **Tinker** \cite{tinker2026zerotim} and RadixArk's **True On-Policy (TOP)** integration across SGLang and Megatron \cite{li2026trueonpolicy} enforce bitwise parity on GPUs via shared per-op numerical contracts:
+1. **Batch-invariant kernels:** Fixed kernel tiles and reduction orders keep every token's arithmetic independent of concurrent batch size.
+2. **Serving-schedule parity:** Decode and prefill compute each token row in the same order as trainer prefill—even across chunked prefills, prefix-cache hits, and retracted requests—while keying sampling seeds to request ID and token position.
+3. **Canonical placement & FP8 handling:** Combining MoE expert outputs in a fixed canonical order regardless of EP size. For FP8 checkpoints—where master weights sit at rounding-cell centers and small updates round back to zero—TOP shifts each master weight once at initialization by a deterministic within-cell offset so updates cross rounding boundaries sooner.
+
+**KL0 as a bug-detector:** Beyond RL stability, Thinking Machines \cite{tinker2026zerotim} showed that expecting `KL = 0` turns any tiny non-zero divergence into an immediate regression detector. Enforcing KL0 uncovered several subtle OSS bugs:
+- **Scheduler KV-cache races:** Overlapping batch preparation with shared KV/prefix-cache reads and writes caused rare races once in millions of tokens ([SGLang issue #24221](https://github.com/sgl-project/sglang/issues/24221); KV fixes [#29350](https://github.com/sgl-project/sglang/pull/29350), [#29351](https://github.com/sgl-project/sglang/pull/29351), [#29352](https://github.com/sgl-project/sglang/pull/29352), [#29353](https://github.com/sgl-project/sglang/pull/29353), [#29354](https://github.com/sgl-project/sglang/pull/29354)).
+- **FlashAttention sliding-window offset:** Passing `window_size = W` attends to $W+1$ tokens, so a 1024-token window requires passing `1023`—a bug caught across [SGLang](https://github.com/sgl-project/sglang/pull/48273), [unsloth](https://github.com/unslothai/unsloth/pull/13313), and [Miles](https://github.com/radixark/miles/blob/22de66fe8db743394708bd49879035460de06ff8/docs/models/mimo/mimo-v2-6-flash.md#54-notable-quirks).
+- **Extra LM-head truncation:** The trainer computed `torch.mm` with two BF16 inputs directly into FP32 via `out_dtype`, whereas the sampler output BF16 before casting to FP32 ([SGLang PR #45335](https://github.com/sgl-project/sglang/pull/45335)).
+- **Checkpoint precision mismatches:** Tiny parameter subsets accidentally saved in BF16 instead of FP32 surfaced immediately under KL0 where tolerance-based checks missed them.
+
+### TPU Recipe: Tunix Zero-TIM
+On 64 Cloud TPU v5p chips, Google's Tunix team \cite{tunix2026zerotim} introduced a **three-path alignment contract**—requiring **sampler decode**, **serving prefill**, and **trainer forward** to produce bitwise-identical log-probabilities. Adding serving prefill as a midpoint isolates whether drift comes from autoregressive vs. batched serving (`decode vs. prefill`) or from JAX compilation and autodiff (`prefill vs. trainer`).
+
+Their four-part Pallas/JAX recipe aligns all three paths:
+1. **Fix within-shard arithmetic:** Batch-invariant Pallas kernels traverse fixed contraction blocks and accumulate in FP32 before the final cast:
+```python
+input_tile = x_ref[...]
+weight_tile = y_ref[...]
+
+partial = jnp.dot(
+    input_tile,
+    weight_tile,
+    preferred_element_type=jnp.float32,
+)
+acc_ref[...] = acc_ref[...] + partial
+out_ref[...] = acc_ref[...].astype(out_ref.dtype)
+```
+2. **Order cross-shard reductions:** Separate communication (`ppermute`) from addition so every rank sums tensor-parallel partials in the exact same source-rank order rather than relying on collective reduction trees.
+3. **Share the action-logprob path:** Unify sampling transforms, fixed Pallas log-softmax scoring, and multi-turn token IDs across decode, prefill, and trainer.
+4. **Differentiate the serving forward:** Wrap serving Pallas kernels with `@jax.custom_vjp` (using a matching differentiable replica only for the pullback) and pass `--xla_allow_excess_precision=false` via `XLA_FLAGS` so XLA does not alter intermediate precision around the kernels:
+```python
+@jax.custom_vjp
+def serving_matmul(inputs, weights):
+    return pallas_matmul(inputs, weights)
+
+def matmul_forward(inputs, weights):
+    output = pallas_matmul(inputs, weights)
+    return output, (inputs, weights)
+
+def matmul_backward(saved, output_gradient):
+    inputs, weights = saved
+    _, pullback = jax.vjp(differentiable_matmul, inputs, weights)
+    return pullback(output_gradient)
+
+serving_matmul.defvjp(matmul_forward, matmul_backward)
+```
+
+---
+
+## 5. The Cost of Exactness & Practical Trade-offs
+
+Bitwise parity is no longer prohibitively slow, but it carries concrete systems trade-offs:
+- **Throughput & kernel overhead:** In Miles \cite{li2026trueonpolicy}, matching prefill-style sparse/recurrent kernels adds decode latency (`2.2–2.8 ms`/iter on GLM-5.2 decode attention; `1.3–1.7 ms` on Qwen3.6 MoE matmul; `0.5–2.0 ms` on GDN/KDA recurrent decode). Across whole synchronous RL steps on 64 H200s, TOP reaches **0.93×** standard throughput on GLM-5.2 and **0.90×** on DeepSeek-V4-Flash (`0.88×` and `0.79×` rollout token rate).
+- **Parallelism & memory:** Retaining processed-weight caches and backward reference buffers increases memory, and Miles TOP currently runs at `TP=1` (scaling via DP/PP/CP/EP).
+- **Regimes where KL is still non-zero:** In asynchronous RL, policy weight lag keeps KL > 0 even with KL0 kernels (though Tinker and Miles both show eliminating kernel mismatch still stabilizes async runs, especially alongside `R3` or `StableReinforce`). System restarts, rolling updates, and certain architectures (e.g., MLA or SWA bounded replay) also keep KL0 disabled by default on Tinker \cite{tinker2026zerotim}.
+
+| Approach | Mechanism | Guarantees & Diagnostics | Cost / Constraints | Best Fit |
+| :--- | :--- | :--- | :--- | :--- |
+| **Algorithmic (`TIS` / `MIS` / `R3`)** \cite{yao2025offpolicy,liu2025collapse} | Caps or masks $\rho_t$ in loss; replays MoE routing | Zero inference slowdown; works across any kernel/TP layout | Introduces small truncation bias or drops outlier tokens; no bug detection | High-throughput MoE, TP > 1, heterogeneous stacks |
+| **GPU Bitwise (`KL0` / `TOP`)** \cite{tinker2026zerotim,li2026trueonpolicy} | Batch-invariant kernels, schedule parity, FP32 head | Exact FP32 logprob parity; catches subtle engine/checkpoint bugs | ~7–10% whole-step throughput cost (Miles 64× H200); `TP=1` constraint | Dense/MoE RLVR, debugging silent engine divergence |
+| **TPU Bitwise (`Zero-TIM`)** \cite{tunix2026zerotim} | 3-path check, Pallas FP32 kernels, `ppermute`, `custom_vjp` | Exact parity across 64 TPU v5p chips; clean 2-step bug isolation | Custom Pallas/VJP engineering; disables XLA excess precision | Multi-host JAX/TPU agentic RL loops |
+
+Eliminating training–inference mismatch shifts RL debugging from guesswork back to science: either keep mismatch bounded explicitly with `TIS`/`MIS`/`R3`, or pay a modest ~7–10% systems tax for bitwise-exact `KL0` and gain an automatic detector for silent infrastructure bugs.
+
+{/* TODO: Optional RTX 2080 Ti probe results (tim_probe.py) once GPUs are available */}

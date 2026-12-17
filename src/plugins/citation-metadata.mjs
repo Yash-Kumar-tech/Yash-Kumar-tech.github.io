@@ -1,184 +1,191 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 /**
- * Citation metadata repository and resolver for paper notes.
+ * Citation metadata repository and resolver for paper notes & blog posts.
+ * Automatically loads all `.bib` files from `src/citations/`.
  */
 
-export const KNOWN_CITATIONS = {
-  '2310.16028': {
-    title: 'What Algorithms can Transformers Learn with Next-Token Prediction?',
-    authors: 'Hattie Zhou, Arpit Bansal, Daniel Gissin, et al.',
-    year: 2023,
-    venue: 'arXiv:2310.16028',
-    url: 'https://arxiv.org/abs/2310.16028',
-  },
-  '2305.19466': {
-    title: 'NoPE: High-dimensional Transformers Without Positional Embeddings',
-    authors: 'Amirhossein Kazemnejad, Insu Jang, et al.',
-    year: 2023,
-    venue: 'arXiv:2305.19466',
-    url: 'https://arxiv.org/abs/2305.19466',
-  },
-  '2405.19502': {
-    title: 'Looped Transformers for Length Generalization',
-    authors: 'Ying Fan, Yilun Du, Kannan Ramchandran, Kangwook Lee',
-    year: 2024,
-    venue: 'arXiv:2405.19502',
-    url: 'https://arxiv.org/abs/2405.19502',
-  },
-  'neural-thickets': {
-    title: 'Neural Thickets: Diverse Task Experts Are Dense Around Pretrained Weights',
-    authors: 'Yulu Gan, Phillip Isola',
-    year: 2024,
-    venue: 'OpenReview / MIT',
-    url: 'https://openreview.net/forum?id=neural-thickets',
-  },
-  '1706.03762': {
-    title: 'Attention Is All You Need',
-    authors: 'Ashish Vaswani, Noam Shazeer, Niki Parmar, et al.',
-    year: 2017,
-    venue: 'NeurIPS 2017 / arXiv:1706.03762',
-    url: 'https://arxiv.org/abs/1706.03762',
-  },
-  '1910.07113': {
-    title: "Solving Rubik's Cube with a Robot Hand",
-    authors: 'Ilge Akkaya, Marcin Andrychowicz, Maciek Chociej, et al.',
-    year: 2019,
-    venue: 'arXiv:1910.07113',
-    url: 'https://arxiv.org/abs/1910.07113',
-  },
-  akkaya2019solving: {
-    title: "Solving Rubik's Cube with a Robot Hand",
-    authors: 'Ilge Akkaya, Marcin Andrychowicz, Maciek Chociej, et al.',
-    year: 2019,
-    venue: 'arXiv:1910.07113',
-    url: 'https://arxiv.org/abs/1910.07113',
-  },
-  tiboni2024domain: {
-    title: 'Domain Randomization via Entropy Maximization',
-    authors: "Gabriele Tiboni, Pascal Klink, Jan Peters, Tatiana Tommasi, Carlo D'Eramo, Georgia Chalvatzaki",
-    year: 2024,
-    venue: 'ICLR 2024, pp. 19841–19863',
-    url: undefined,
-  },
-  luo2024serl: {
-    title: 'SERL: A Software Suite for Sample-Efficient Robotic Reinforcement Learning',
-    authors: 'Jianlan Luo, Zheyuan Hu, Charles Xu, et al.',
-    year: 2024,
-    venue: 'ICRA 2024, pp. 16961–16969',
-    url: undefined,
-  },
-  '1312.6114': {
-    title: 'Auto-Encoding Variational Bayes',
-    authors: 'Diederik P. Kingma, Max Welling',
-    year: 2013,
-    venue: 'arXiv:1312.6114',
-    url: 'https://arxiv.org/abs/1312.6114',
-  },
-  kingma2013auto: {
-    title: 'Auto-Encoding Variational Bayes',
-    authors: 'Diederik P. Kingma, Max Welling',
-    year: 2013,
-    venue: 'arXiv:1312.6114',
-    url: 'https://arxiv.org/abs/1312.6114',
-  },
-  ho2020denoising: {
-    title: 'Denoising Diffusion Probabilistic Models',
-    authors: 'Jonathan Ho, Ajay Jain, Pieter Abbeel',
-    year: 2020,
-    venue: 'NeurIPS 2020, vol. 33, pp. 6840–6851',
-    url: 'https://proceedings.neurips.cc/paper_files/paper/2020/file/4c5bcfec8584af0d967f1ab10179ca4b-Paper.pdf',
-  },
-  '2304.13705': {
-    title: 'Learning Fine-Grained Bimanual Manipulation with Low-Cost Hardware',
-    authors: 'Tony Z. Zhao, Vikash Kumar, Sergey Levine, Chelsea Finn',
-    year: 2023,
-    venue: 'arXiv:2304.13705',
-    url: 'https://arxiv.org/abs/2304.13705',
-  },
-  zhao2023learning: {
-    title: 'Learning Fine-Grained Bimanual Manipulation with Low-Cost Hardware',
-    authors: 'Tony Z. Zhao, Vikash Kumar, Sergey Levine, Chelsea Finn',
-    year: 2023,
-    venue: 'arXiv:2304.13705',
-    url: 'https://arxiv.org/abs/2304.13705',
-  },
-  '2303.04137': {
-    title: 'Diffusion Policy: Visuomotor Policy Learning via Action Diffusion',
-    authors: 'Cheng Chi, Zhenjia Xu, Siyuan Feng, Eric Cousineau, Yilun Du, Benjamin Burchfiel, Russ Tedrake, Shuran Song',
-    year: 2025,
-    venue: 'The International Journal of Robotics Research, vol. 44, no. 10-11, pp. 1684–1704',
-    url: 'https://arxiv.org/abs/2303.04137',
-  },
-  chi2025diffusion: {
-    title: 'Diffusion Policy: Visuomotor Policy Learning via Action Diffusion',
-    authors: 'Cheng Chi, Zhenjia Xu, Siyuan Feng, Eric Cousineau, Yilun Du, Benjamin Burchfiel, Russ Tedrake, Shuran Song',
-    year: 2025,
-    venue: 'The International Journal of Robotics Research, vol. 44, no. 10-11, pp. 1684–1704',
-    url: 'https://arxiv.org/abs/2303.04137',
-  },
-  '2307.15818': {
-    title: 'RT-2: Vision-Language-Action Models Transfer Web Knowledge to Robotic Control',
-    authors: 'Anthony Brohan, Noah Brown, Justice Carbajal, et al.',
-    year: 2023,
-    venue: 'arXiv:2307.15818',
-    url: 'https://arxiv.org/abs/2307.15818',
-  },
-  brohan2023rt: {
-    title: 'RT-2: Vision-Language-Action Models Transfer Web Knowledge to Robotic Control',
-    authors: 'Anthony Brohan, Noah Brown, Justice Carbajal, et al.',
-    year: 2023,
-    venue: 'arXiv:2307.15818',
-    url: 'https://arxiv.org/abs/2307.15818',
-  },
-  brohan_et_al_2023a: {
-    title: 'RT-2: Vision-Language-Action Models Transfer Web Knowledge to Robotic Control',
-    authors: 'Anthony Brohan, Noah Brown, Justice Carbajal, et al.',
-    year: 2023,
-    venue: 'arXiv:2307.15818',
-    url: 'https://arxiv.org/abs/2307.15818',
-  },
-  '2410.24164': {
-    title: 'π₀: A Vision-Language-Action Flow Model for General Robot Control',
-    authors: 'Kevin Black, Noah Brown, Danny Driess, et al.',
-    year: 2024,
-    venue: 'arXiv:2410.24164',
-    url: 'https://arxiv.org/abs/2410.24164',
-  },
-  black2024pi_0: {
-    title: 'π₀: A Vision-Language-Action Flow Model for General Robot Control',
-    authors: 'Kevin Black, Noah Brown, Danny Driess, et al.',
-    year: 2024,
-    venue: 'arXiv:2410.24164',
-    url: 'https://arxiv.org/abs/2410.24164',
-  },
-  '2403.12945': {
-    title: 'DROID: A Large-Scale In-The-Wild Robot Manipulation Dataset',
-    authors: 'Alexander Khazatsky, Karl Pertsch, Suraj Nair, et al.',
-    year: 2024,
-    venue: 'arXiv:2403.12945',
-    url: 'https://arxiv.org/abs/2403.12945',
-  },
-  khazatsky2024droid: {
-    title: 'DROID: A Large-Scale In-The-Wild Robot Manipulation Dataset',
-    authors: 'Alexander Khazatsky, Karl Pertsch, Suraj Nair, et al.',
-    year: 2024,
-    venue: 'arXiv:2403.12945',
-    url: 'https://arxiv.org/abs/2403.12945',
-  },
-  '2406.09246': {
-    title: 'OpenVLA: An Open-Source Vision-Language-Action Model',
-    authors: 'Moo Jin Kim, Karl Pertsch, Siddharth Karamcheti, et al.',
-    year: 2024,
-    venue: 'arXiv:2406.09246',
-    url: 'https://arxiv.org/abs/2406.09246',
-  },
-  kim2024openvla: {
-    title: 'OpenVLA: An Open-Source Vision-Language-Action Model',
-    authors: 'Moo Jin Kim, Karl Pertsch, Siddharth Karamcheti, et al.',
-    year: 2024,
-    venue: 'arXiv:2406.09246',
-    url: 'https://arxiv.org/abs/2406.09246',
-  },
-};
+const CITATIONS_DIR = fileURLToPath(new URL('../citations', import.meta.url));
+
+function stripOuterDelimiters(val) {
+  let s = val.trim();
+  while (
+    (s.startsWith('{') && s.endsWith('}')) ||
+    (s.startsWith('"') && s.endsWith('"'))
+  ) {
+    s = s.slice(1, -1).trim();
+  }
+  return s.replace(/--/g, '–').replace(/\s+/g, ' ');
+}
+
+function formatAuthors(rawAuthor) {
+  if (!rawAuthor) return '';
+  const parts = rawAuthor
+    .split(/\s+and\s+/i)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  let hasOthers = false;
+  const names = [];
+  for (const part of parts) {
+    if (part.toLowerCase() === 'others') {
+      hasOthers = true;
+      continue;
+    }
+    if (part.includes(',')) {
+      const [last, first] = part.split(',').map((s) => s.trim());
+      names.push(first ? `${first} ${last}` : last);
+    } else {
+      names.push(part);
+    }
+  }
+
+  if (hasOthers) {
+    return `${names.slice(0, 3).join(', ')}, et al.`;
+  }
+  return names.join(', ');
+}
+
+function buildVenue(fields) {
+  if (fields.venue) return fields.venue;
+  const base = fields.booktitle || fields.journal || '';
+  if (!base) return fields.eprint ? `arXiv:${fields.eprint}` : undefined;
+  const extras = [];
+  if (fields.volume) extras.push(`vol. ${fields.volume}`);
+  if (fields.number) extras.push(`no. ${fields.number}`);
+  if (fields.pages) extras.push(`pp. ${fields.pages}`);
+  return extras.length ? `${base}, ${extras.join(', ')}` : base;
+}
+
+function parseBibFields(body) {
+  const fields = {};
+  let i = 0;
+  const n = body.length;
+
+  while (i < n) {
+    while (i < n && /[\s,]/.test(body[i])) i++;
+    if (i >= n) break;
+
+    const eqIdx = body.indexOf('=', i);
+    if (eqIdx === -1) break;
+    const name = body.slice(i, eqIdx).trim().toLowerCase();
+    i = eqIdx + 1;
+    while (i < n && /\s/.test(body[i])) i++;
+    if (i >= n) break;
+
+    let value = '';
+    if (body[i] === '{') {
+      let depth = 0;
+      const start = i;
+      while (i < n) {
+        if (body[i] === '{') depth++;
+        else if (body[i] === '}') {
+          depth--;
+          if (depth === 0) {
+            i++;
+            break;
+          }
+        }
+        i++;
+      }
+      value = body.slice(start, i);
+    } else if (body[i] === '"') {
+      const start = i++;
+      while (i < n && body[i] !== '"') {
+        if (body[i] === '\\') i++;
+        i++;
+      }
+      if (i < n) i++;
+      value = body.slice(start, i);
+    } else {
+      const start = i;
+      while (i < n && body[i] !== ',') i++;
+      value = body.slice(start, i);
+    }
+
+    fields[name] = stripOuterDelimiters(value);
+  }
+  return fields;
+}
+
+function parseBibFile(content) {
+  const entries = {};
+  let i = 0;
+  const n = content.length;
+
+  while (i < n) {
+    const at = content.indexOf('@', i);
+    if (at === -1) break;
+    const braceOpen = content.indexOf('{', at);
+    if (braceOpen === -1) break;
+
+    const entryType = content.slice(at + 1, braceOpen).trim().toLowerCase();
+    let depth = 0;
+    let j = braceOpen;
+    while (j < n) {
+      if (content[j] === '{') depth++;
+      else if (content[j] === '}') {
+        depth--;
+        if (depth === 0) break;
+      }
+      j++;
+    }
+    i = j + 1;
+
+    if (entryType === 'comment' || entryType === 'preamble' || entryType === 'string') {
+      continue;
+    }
+
+    const inner = content.slice(braceOpen + 1, j);
+    const comma = inner.indexOf(',');
+    if (comma === -1) continue;
+
+    const key = inner.slice(0, comma).trim();
+    const fields = parseBibFields(inner.slice(comma + 1));
+
+    const arxivMatch =
+      (fields.eprint || fields.url || fields.venue || fields.journal || '').match(
+        /(\d{4}\.\d{4,5})/
+      );
+    const arxivId = arxivMatch ? arxivMatch[1] : null;
+
+    const record = {
+      title: fields.title || key,
+      authors: formatAuthors(fields.author),
+      year: fields.year ? parseInt(fields.year, 10) : undefined,
+      venue: buildVenue(fields),
+      url: fields.url || (arxivId ? `https://arxiv.org/abs/${arxivId}` : undefined),
+    };
+
+    entries[key] = record;
+    if (arxivId && !entries[arxivId]) {
+      entries[arxivId] = record;
+    }
+    if (fields.aliases) {
+      for (const alias of fields.aliases.split(',').map((s) => s.trim()).filter(Boolean)) {
+        entries[alias] = record;
+      }
+    }
+  }
+
+  return entries;
+}
+
+function loadAllBibCitations() {
+  const map = {};
+  if (!fs.existsSync(CITATIONS_DIR)) return map;
+
+  for (const file of fs.readdirSync(CITATIONS_DIR).sort()) {
+    if (!file.endsWith('.bib')) continue;
+    const content = fs.readFileSync(path.join(CITATIONS_DIR, file), 'utf8');
+    Object.assign(map, parseBibFile(content));
+  }
+  return map;
+}
+
+export const KNOWN_CITATIONS = loadAllBibCitations();
 
 /**
  * Resolves a citation target (URL or citation key) to clean metadata.
@@ -218,18 +225,17 @@ export function resolveCitation(target) {
 
       return {
         key: cleaned,
-        title: decodeURIComponent(lastPart.replace(/[-_]/g, ' ')),
+        title: decodeURIComponent(lastPart).replace(/[-_]/g, ' '),
         authors: host,
-        year: new Date().getFullYear(),
+        year: undefined,
         venue: host,
         url: cleaned,
       };
     } catch {
-      // fallback
+      return { key: cleaned, title: cleaned, authors: '', url: cleaned };
     }
   }
 
-  // Fallback for bibtex key like vaswani2017attention
   return {
     key: cleaned,
     title: cleaned,

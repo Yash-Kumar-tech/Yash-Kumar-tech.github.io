@@ -1,0 +1,78 @@
+---
+/** 5-stage Rust/WASM DSP pipeline for Talking Keys. */
+import DiagramDefs from './DiagramDefs.astro';
+
+const uid = 'isp';
+const stages = [
+  { x: 18,  w: 102, title: '1. Measure',   sub: '186/93/46 ms',  file: 'analysis.rs', cls: 'dg-node' },
+  { x: 138, w: 102, title: '2. Pick peaks', sub: '+3 dB/oct',    file: 'analysis.rs', cls: 'dg-node' },
+  { x: 258, w: 104, title: '3. Track notes', sub: '≥60 ms',      file: 'analysis.rs', cls: 'dg-node' },
+  { x: 380, w: 106, title: '4. Sampler',    sub: 'real samples', file: 'sampler.rs',  cls: 'dg-node-amber' },
+  { x: 504, w: 112, title: '5. Shape tone', sub: '32 mel bands', file: 'shaper.rs',   cls: 'dg-node-accent' },
+];
+const boxY = 66;
+const boxH = 56;
+const midY = boxY + boxH / 2;
+---
+<svg
+  class="dg"
+  viewBox="0 0 640 218"
+  role="img"
+  aria-label="Talking Keys five-stage DSP pipeline: measure keys, pick peaks, track notes, play real instrument recordings, and shape tone across 32 frequency bands using the original speech. Notes also feed the visual display and MIDI export."
+  xmlns="http://www.w3.org/2000/svg"
+>
+  <title>Talking Keys DSP Pipeline</title>
+  <DiagramDefs uid={uid} />
+
+  <!-- Top input label -->
+  <text class="dg-t dg-t-sm dg-t-muted" x="18" y="34">speech or typed text (44.1 kHz mono)</text>
+  <line class="dg-line" x1="69" y1="42" x2="69" y2={boxY - 2} marker-end={`url(#${uid}-arrow-ink)`} />
+
+  <!-- Stage boxes & arrows -->
+  {stages.map((s, i) => (
+    <g>
+      <rect class={s.cls} x={s.x} y={boxY} width={s.w} height={boxH} rx="7" />
+      <text class="dg-t dg-t-sm dg-bold" x={s.x + s.w / 2} y={boxY + 24} text-anchor="middle">{s.title}</text>
+      <text class="dg-t dg-t-muted dg-mono" style="font-size: 10.5px" x={s.x + s.w / 2} y={boxY + 42} text-anchor="middle">{s.sub}</text>
+      <text class="dg-t dg-t-muted dg-mono" style="font-size: 9.5px" x={s.x + s.w / 2} y={boxY - 8} text-anchor="middle" opacity="0.8">{s.file}</text>
+      {i < stages.length - 1 && (
+        <line
+          class="dg-line"
+          x1={s.x + s.w + 2}
+          y1={midY}
+          x2={stages[i + 1].x - 3}
+          y2={midY}
+          marker-end={`url(#${uid}-arrow-ink)`}
+        />
+      )}
+    </g>
+  ))}
+
+  <!-- Output arrow -->
+  <line class="dg-line-accent" x1="616" y1={midY} x2="632" y2={midY} />
+  <text class="dg-t dg-t-sm dg-t-accent dg-bold" x="622" y={boxY + boxH + 18} text-anchor="end">audio (.wav)</text>
+
+  <!-- Direct speech bypass into Stage 5 (talk-box spectral envelope) -->
+  <path
+    class="dg-line-accent dg-dash"
+    d={`M 69,${boxY + boxH} V 176 H 560 V ${boxY + boxH + 3}`}
+    marker-end={`url(#${uid}-arrow-accent)`}
+  />
+  <rect x="200" y="164" width="240" height="22" rx="4" fill="var(--dg-bg)" />
+  <text class="dg-t dg-t-sm dg-t-accent" style="font-size: 11.5px" x="320" y="179" text-anchor="middle">
+    original speech envelope (clarity 0–100%)
+  </text>
+
+  <!-- Side tap from Stage 3 to visual display + MIDI -->
+  <path
+    class="dg-line-muted dg-dash"
+    d={`M 310,${boxY + boxH} V 146`}
+    marker-end={`url(#${uid}-arrow-muted)`}
+  />
+  <text class="dg-t dg-t-muted" style="font-size: 11px" x="318" y="142">falling notes &amp; .mid</text>
+
+  <!-- File group bracket (Rust/WASM) -->
+  <text class="dg-t dg-t-muted dg-mono" style="font-size: 10px" x="320" y="206" text-anchor="middle">
+    All 5 stages run on-device in Rust / WebAssembly (dsp-wasm/)
+  </text>
+</svg>

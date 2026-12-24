@@ -1,0 +1,128 @@
+---
+/** Two-panel 60-clip benchmark chart for Talking Keys: Whisper WER by source + CLAP likeness. */
+import { C } from './chartColors';
+
+const groups = [
+  { label: 'People reading',   vals: [26, 36, 26], ref: 3  },
+  { label: 'System voices',    vals: [14, 14, 21], ref: 0  },
+  { label: 'Typed text',       vals: [60, 66, 63], ref: 11 },
+  { label: 'Average (60%)',    vals: [31, 38, 34], ref: 4  },
+  { label: 'Avg (Clarity 80%)',vals: [20, 24, 20], ref: null },
+];
+
+const instruments = [
+  { name: 'Piano',  color: C.accent, likeness: 8  },
+  { name: 'Guitar', color: C.amber,  likeness: 15 },
+  { name: 'Harp',   color: C.green,  likeness: 21 },
+];
+
+// Left panel: grouped WER bars (0..75%)
+const lx = 58, ly = 48, lw = 540, lh = 248;
+const yMax = 75;
+const sy = (v: number) => ly + lh - (v / yMax) * lh;
+const slotW = lw / groups.length;
+const bw = 20;
+
+// Right panel: CLAP likeness (0..60, with plain melodies range 35-54 shaded)
+const rx = 648, ry = 48, rw = 224, rh = 248;
+const rMax = 60;
+const sry = (v: number) => ry + rh - (v / rMax) * rh;
+const rSlot = rw / instruments.length;
+---
+<svg
+  class="dg"
+  viewBox="0 0 900 378"
+  role="img"
+  aria-label="Two-panel benchmark chart for Talking Keys over 60 clips. Left: Whisper small.en word error rate for Piano, Guitar, and Harp across people reading, system voices, typed text, default average (31%, 38%, 34%), and 80% clarity average (20%, 24%, 20%), with no-instrument reference ticks. Right: CLAP likeness scores at defaults (Piano 8, Guitar 15, Harp 21) compared to plain melodies played with the same recordings (35 to 54)."
+  xmlns="http://www.w3.org/2000/svg"
+>
+  <title>Talking Keys 60-clip benchmark</title>
+
+  {/* Left panel: WER */}
+  <text class="dg-t dg-bold" style="font-size:14px" x={lx + lw / 2} y="26" text-anchor="middle">
+    Word error rate (Whisper small.en, lower is better)
+  </text>
+  <rect x={lx} y={ly} width={lw} height={lh} rx="4" style="fill:var(--dg-surface);stroke:var(--dg-faint)" fill-opacity="0.45" />
+  {[0, 20, 40, 60].map((t) => (
+    <g>
+      <line x1={lx} y1={sy(t)} x2={lx + lw} y2={sy(t)} style="stroke:var(--dg-faint)" stroke-dasharray="3 3" />
+      <text class="dg-t dg-t-sm dg-t-muted" x={lx - 8} y={sy(t) + 4} text-anchor="end">{t}%</text>
+    </g>
+  ))}
+
+  {groups.map((g, gi) => {
+    const gx = lx + gi * slotW;
+    const startX = gx + (slotW - (3 * bw + 8)) / 2;
+    return (
+      <g>
+        {g.vals.map((v, ii) => {
+          const bx = startX + ii * (bw + 4);
+          const by = sy(v);
+          const bh = ly + lh - by;
+          return (
+            <g>
+              <rect x={bx} y={by} width={bw} height={bh} rx="2" style={`fill:${instruments[ii].color}`} opacity="0.92" />
+              <text class="dg-t dg-mono" style="font-size:9.5px" x={bx + bw / 2} y={by - 5} text-anchor="middle">{v}</text>
+            </g>
+          );
+        })}
+        {g.ref !== null && (
+          <line
+            x1={startX - 4}
+            y1={sy(g.ref)}
+            x2={startX + 3 * bw + 12}
+            y2={sy(g.ref)}
+            style="stroke:var(--dg-ink);stroke-width:1.6"
+            stroke-dasharray="4 3"
+          />
+        )}
+        <text class="dg-t dg-t-sm dg-t-muted" style="font-size:11.5px" x={gx + slotW / 2} y={ly + lh + 20} text-anchor="middle">
+          {g.label}
+        </text>
+      </g>
+    );
+  })}
+
+  {/* Right panel: CLAP Likeness */}
+  <text class="dg-t dg-bold" style="font-size:14px" x={rx + rw / 2} y="26" text-anchor="middle">
+    CLAP likeness (higher is better)
+  </text>
+  <rect x={rx} y={ry} width={rw} height={rh} rx="4" style="fill:var(--dg-surface);stroke:var(--dg-faint)" fill-opacity="0.45" />
+  {/* Plain notes reference band (35..54) */}
+  <rect x={rx} y={sry(54)} width={rw} height={sry(35) - sry(54)} style="fill:var(--dg-muted)" fill-opacity="0.12" />
+  <text class="dg-t dg-t-muted" style="font-size:10px" x={rx + rw / 2} y={sry(46)} text-anchor="middle">plain melodies (35–54)</text>
+
+  {[0, 20, 40, 60].map((t) => (
+    <g>
+      <line x1={rx} y1={sry(t)} x2={rx + rw} y2={sry(t)} style="stroke:var(--dg-faint)" stroke-dasharray="3 3" />
+      <text class="dg-t dg-t-sm dg-t-muted" x={rx - 8} y={sry(t) + 4} text-anchor="end">{t}</text>
+    </g>
+  ))}
+
+  {instruments.map((inst, i) => {
+    const bx = rx + i * rSlot + (rSlot - 34) / 2;
+    const by = sry(inst.likeness);
+    const bh = ry + rh - by;
+    return (
+      <g>
+        <rect x={bx} y={by} width="34" height={bh} rx="3" style={`fill:${inst.color}`} opacity="0.92" />
+        <text class="dg-t dg-mono dg-bold" style="font-size:11px" x={bx + 17} y={by - 6} text-anchor="middle">{inst.likeness}</text>
+        <text class="dg-t dg-t-sm dg-t-muted" style="font-size:11.5px" x={bx + 17} y={ry + rh + 20} text-anchor="middle">{inst.name}</text>
+      </g>
+    );
+  })}
+
+  {/* Legend */}
+  <g transform="translate(226 356)">
+    {instruments.map((inst, i) => (
+      <g transform={`translate(${i * 112} 0)`}>
+        <rect x="0" y="-10" width="14" height="12" rx="2" style={`fill:${inst.color}`} />
+        <text class="dg-t dg-t-sm" x="20" y="0">{inst.name}</text>
+      </g>
+    ))}
+    <g transform="translate(340 0)">
+      <line x1="0" y1="-4" x2="22" y2="-4" style="stroke:var(--dg-ink);stroke-width:1.6" stroke-dasharray="4 3" />
+      <text class="dg-t dg-t-sm dg-t-muted" x="28" y="0">Without instrument (baseline)</text>
+    </g>
+  </g>
+</svg>

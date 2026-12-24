@@ -1,0 +1,119 @@
+---
+title: "Talking Keys: Making Musical Instruments talk"
+description: "How Talking Keys turns typed English or speech clips into playable notes on a real piano, guitar, or harp—balancing speech clarity against instrument likeness."
+pubDate: 2026-12-23
+tags: ["Audio DSP", "Rust", "WebAssembly", "Music"]
+featured: false
+category: "AI & Systems"
+readingTime: "6 min read"
+---
+
+import Figure from '../../components/diagrams/Figure.astro';
+import TalkingKeysPipeline from '../../components/diagrams/TalkingKeysPipeline.astro';
+import TalkingKeysTradeoff from '../../components/diagrams/TalkingKeysTradeoff.astro';
+
+Speech is constantly changing pitch and timbre; musical instruments play discrete notes with a fixed character. **[Talking Keys](https://yash-kumar-tech.github.io/Talking-Keys/)** explores the boundary between the two: take a spoken clip—or typed English text—turn it into playable notes on a **piano, guitar, or harp**, and see how clearly an instrument can "speak."
+
+The core tension is simple: *speech clarity* and *instrument likeness* pull in opposite directions. Notes alone sound like music, not words; aggressive spectral shaping makes words crisp, but starts replacing the instrument's own tone.
+
+---
+
+## 1. The Idea
+
+All three instruments share the same five-stage pipeline, differing only in a short profile (pitch range, recordings, brightness, and release). Input audio is first mixed to mono at `44.1 kHz`.
+
+<Figure number="1" caption="The five-stage pipeline. Stages 1–3 turn speech into steady notes, stage 4 renders them with real instrument recordings, and stage 5 applies talk-box-style tone shaping from the original speech.">
+  <TalkingKeysPipeline />
+</Figure>
+
+### How speech becomes a talking instrument
+
+1. **Measure energy at every key:** Every `20 ms`, energy is measured at each playable pitch using **three overlapping windows**—`186 ms` (up to `330 Hz` for low-pitch precision), `93 ms` (`165–1000 Hz`), and `46 ms` (`≥500 Hz` for short consonants). Taking the smaller value where windows overlap keeps both low-end pitch accuracy and high-end timing.
+2. **Pick peaks:** Higher keys receive a `+3 dB/octave` treble boost (affects note selection and brightness, not playback loudness) so quiet consonants clear the `-50 dB` gate. Only local maxima survive, keeping at most `12` loudest peaks per frame. Silent guard keys outside both ends of the range stop out-of-range sounds from droning on the boundary note.
+3. **Follow notes:** Re-striking every `20 ms` sounds like a buzz, so peaks within one semitone are joined into steady notes pitched at their median. One-step gaps are bridged, `2.5×` loudness jumps re-strike the note, and notes shorter than `60 ms` (**Smoothing**) are dropped. Both the falling-note display and `.mid` export tap off here.
+4. **Play real recordings:** Each note triggers the nearest real recording, pitch-shifted to match. Loudness tracks the speech envelope, soft notes pass through a lower low-pass filter, and finished notes damp quickly so ringing strings don't blur words.
+5. **Shape the tone:** Like a guitarist's talk box, roughly every `12 ms` the rendered instrument and original speech are compared across **32 mel bands** (`80 Hz – 9 kHz`). Each band is adjusted toward the speech spectrum without copying the voice's pitch. **Clarity** (default `60%`) interpolates between raw music (`0%`) and full speech shaping (`100%`).
+
+### Instruments & interactive workflow
+
+| Instrument | View | Range / character |
+| :--- | :--- | :--- |
+| **Piano** | Proportional keyboard | Covers voice pitch, all vowel formants, and part of consonants; clearest overall. |
+| **Guitar** | Fretboard + chord names | Relies more on overtones above ~1.3 kHz; includes three high recordings (`F5`, `G♯5`, `A♯5`). |
+| **Harp** | Pedal harp (red C / blue F strings) | Nearly piano-like range with a softer plucked attack and highest instrument likeness. |
+
+Beyond recording or uploading audio, Talking Keys accepts **typed English text** (via the [CMU Pronouncing Dictionary](https://www.speech.cs.cmu.edu/cgi-bin/cmudict)):
+- **Piano-roll sheet editor:** Vowels appear in pink, voiced consonants in blue, and unpitched sounds (*s*, *t*) in grey. Drag sounds or words vertically in quarter-semitones, resize durations by their right border, or adjust **Speed** and **Voice**.
+- **Captions & Present mode (<kbd>P</kbd>):** Highlights words as they play (auto-timed from a transcript for recordings) and switches to a clean view—including a 9:16 portrait toggle for vertical clips.
+- **Export:** **Save audio** writes the shaped `.wav`; **Save notes** writes `.mid` with raw notes only (without tone shaping, most words disappear).
+
+### Benchmark results (60 clips)
+
+Outputs were scored on **60 clips**—`20` people reading aloud, `20` sentences by two system voices, and the same `20` sentences typed into the app—using **Whisper `small.en` WER** (lower is better) and **CLAP likeness** (`×100`, higher is better; simple melodies played with the same recordings score `35–54`).
+
+<Figure number="2" caption="60-clip benchmark comparing Whisper word error rate (left, lower is better) and CLAP instrument likeness at default settings (right, higher is better). Dashed ticks mark the no-instrument baseline WER; shaded band marks the likeness of plain melodies from the same recordings (35–54).">
+  <TalkingKeysTradeoff />
+</Figure>
+
+| | People reading | System voices | Typed text | Average (60%) | Avg @ 80% clarity | Likeness |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Without instrument | `3%` | `0%` | `11%` | `4%` | — | — |
+| **Piano** | `26%` | `14%` | `60%` | **`31%`** | **`20%`** | `8` |
+| **Guitar** | `36%` | `14%` | `66%` | `38%` | `24%` | `15` |
+| **Harp** | `26%` | `21%` | `63%` | `34%` | **`20%`** | **`21`** |
+
+*Note:* These are automated software metrics, not a human listening test.
+
+- **Piano is clearest; harp sounds most like itself:** Guitar makes measurably more word errors than piano, while harp sits close to piano on WER with much higher CLAP likeness (`21` vs. `8`).
+- **Clarity is the strongest lever:** Raising clarity from `60%` to **`80%`** cuts over a third of errors. Pairing **`80%` clarity + `512` keys** drops average WER to **`13%`**, at the cost of sounding the least like an instrument.
+- **Typed speech is the weak spot:** More than half of words are missed at the default `60%` clarity (`60–66%`), so `80%` clarity (and `512` keys if needed) works much better for edited text.
+
+---
+
+## 2. Implementation
+
+Everything runs client-side, keeping audio and text completely on-device. The audio processing is a small **Rust → WebAssembly** crate (`dsp-wasm/`) running in a **Web Worker**; the voice for typed text is a formant synthesizer written in TypeScript (`src/speech/`). The `9.4 MB` of instrument recordings ship directly in `public/samples/`.
+
+The DSP crate splits cleanly into three modules matching the pipeline above:
+
+- **`analysis.rs` (multi-resolution STFT & tracking):** Decimates the signal by `[8, 4, 1]` to compute three window lengths cheaply, takes the minimum across crossover regions (`165–330 Hz`, `500–1000 Hz`), adds silent guard keys, and tracks note events.
+```rust
+// Multi-resolution band energy (simplified from analysis.rs)
+for level in [decimate(8), decimate(4), decimate(1)] {
+    for key in with_guard_keys(pitches) {
+        energy[key] = min_on_overlap(energy[key], stft_mag(level, key));
+    }
+}
+peaks = local_maxima(energy + treble_boost, gate_db = -50).take_loudest(12);
+notes = track_peaks(peaks, max_semitone_drift = 1.0, min_duration_ms = 60);
+```
+
+- **`sampler.rs` (offline one-pass rendering):** On load, each sample is trimmed at its attack onset, faded cleanly, and RMS-normalized over its first `100 ms`. During rendering, notes below `-60 dB` are cut early to skip silent mixing work.
+```rust
+// Render notes onto one mono buffer (simplified from sampler.rs)
+out = zeros((duration + 1.0) * rate);
+for note in notes {
+    sample = nearest_recording(samples, note.midi);
+    mix_note(out, sample, note, voice.lowpass(note.loudness), voice.release(note.midi));
+}
+```
+
+- **`shaper.rs` (talk-box envelope transfer):** Runs a `2048`-point FFT (`512` hop) over `32` mel-spaced bands (`80 Hz – 9 kHz`), clamping adjustments to `[-40 dB, +24 dB]`. As a neat shortcut, both real signals (`music` and `speech`) are **packed into one complex FFT**—real part for music, imaginary part for speech—and unpacked by conjugate symmetry:
+```rust
+// Pack two real signals into one complex FFT (simplified from shaper.rs)
+re = windowed_frame(music, frame);
+im = windowed_frame(speech, frame);
+fft.forward(&mut re, &mut im);
+music_k  = 0.5 * (Z[k] + conj(Z[-k]));
+speech_k = 0.5 * (Z[k] - conj(Z[-k])) / i;
+```
+
+The TypeScript UI (`src/ui/`, `src/speech/`, `src/view/`) handles the piano-roll editor, captions, falling-note canvas, and `.wav`/`.mid` export.
+
+---
+
+## License & Credits
+- **Code:** [github.com/Yash-Kumar-tech/Talking-Keys](https://github.com/Yash-Kumar-tech/Talking-Keys), MIT License
+- **Piano:** [Salamander Grand Piano](https://github.com/Tonejs/audio) (Alexander Holm, CC BY 3.0) via Tone.js
+- **Guitar & Harp:** edited by [`tonejs-instruments`](https://github.com/nbrosowsky/tonejs-instruments) (Nicholaus Brosowsky, CC BY 3.0), from University of Iowa MIS (including `F5`, `G♯5`, `A♯5` cut from [the original set](https://theremin.music.uiowa.edu/MISguitar.html)) and VSCO 2 Community Edition (Versilian Studios).
+- **Pronunciation:** [CMU Pronouncing Dictionary](https://www.speech.cs.cmu.edu/cgi-bin/cmudict) (`cmu-pronouncing-dictionary`).

@@ -433,6 +433,11 @@ p code, li code {
   --dg-warn-soft: rgba(220, 38, 38, 0.1);
   --dg-amber: #d97706;
   --dg-amber-soft: rgba(217, 119, 6, 0.14);
+  --dg-violet: #6d28d9;
+  --dg-indigo: #4f46e5;
+  --dg-teal: #0d9488;
+  --dg-sky: #0284c7;
+  --dg-green: #16a34a;
   display: block;
   width: 100%;
   height: auto;
@@ -451,6 +456,11 @@ p code, li code {
   --dg-warn-soft: rgba(248, 113, 113, 0.14);
   --dg-amber: #fbbf24;
   --dg-amber-soft: rgba(251, 191, 36, 0.16);
+  --dg-violet: #a78bfa;
+  --dg-indigo: #818cf8;
+  --dg-teal: #2dd4bf;
+  --dg-sky: #38bdf8;
+  --dg-green: #4ade80;
 }
 
 /* text */

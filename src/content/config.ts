@@ -11,6 +11,7 @@ const blog = defineCollection({
     featured: z.boolean().default(false),
     category: z.string().default('Systems & AI'),
     readingTime: z.string().optional(),
+    cite: z.boolean().default(false),
     series: z
       .object({
         name: z.string(),

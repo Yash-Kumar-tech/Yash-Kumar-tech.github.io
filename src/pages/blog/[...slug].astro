@@ -41,6 +41,8 @@ const { Content, headings } = await post.render();
   tags={post.data.tags}
   category={post.data.category}
   readingTime={post.data.readingTime}
+  slug={post.slug}
+  cite={post.data.cite}
   series={post.data.series}
   seriesPosts={seriesPosts}
 >

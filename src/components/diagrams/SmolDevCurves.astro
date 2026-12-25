@@ -1,0 +1,67 @@
+---
+/** GRPO dev accuracy over training steps. */
+import { C } from './chartColors';
+const steps = [50, 100, 150, 200, 250, 300];
+type Shape = 'circle' | 'square' | 'diamond' | 'triangle';
+const series: { name: string; v: (number | null)[]; c: string; dash?: string; m: Shape }[] = [
+  { name: 'GRPO A (gated, R4)', v: [9.9, 9.9, 10.1, 11.4, 11.3, 12.2], c: C.accentStrong, m: 'circle' },
+  { name: 'GRPO B (corr, R4)', v: [10.8, 11.5, 11.0, 11.2, 11.3, 11.9], c: C.accent, dash: '7 3', m: 'diamond' },
+  { name: 'GRPO A (corr, R4)', v: [9.8, 10.8, 11.3, 11.0, 11.0, 11.8], c: C.accent2, dash: '3 2', m: 'circle' },
+  { name: 'GRPO B (gated, R4)', v: [10.5, 10.3, 11.6, 10.8, 10.3, 10.9], c: C.indigo, dash: '5 3', m: 'square' },
+  { name: 'Self-Gen + Cur (R3, 16×16)', v: [7.7, 7.9, 8.9, 9.0, 10.9, 10.5], c: C.violet, m: 'circle' },
+  { name: 'Iterated Cur (R3, 16×16)', v: [8.1, 9.8, 9.7, 9.8, 9.3, 9.9], c: C.violet2, dash: '7 4', m: 'circle' },
+  { name: 'Curriculum R2 (16×16)', v: [6.3, 7.6, 7.2, 7.4, 9.0, 9.5], c: C.accent3, m: 'square' },
+  { name: 'Tool GRPO (32×8)', v: [5.4, 6.5, 8.0, 8.0, 7.8, 6.6], c: C.sky, m: 'square' },
+  { name: 'Plain GRPO rerun (32×8)', v: [4.3, 4.5, 4.4, 3.7, null, 4.6], c: C.teal, dash: '6 4', m: 'diamond' },
+  { name: 'Milestone-reward (collapse)', v: [6.1, 6.8, 4.9, 3.6, 3.9, 4.2], c: C.amber, dash: '5 4', m: 'triangle' },
+  { name: 'Process-reward (gaming)', v: [3.7, 3.3, 1.6, 2.5, null, null], c: C.warn, dash: '3 3', m: 'triangle' },
+];
+const X = (s: number) => 100 + (s - 50) * 3;
+const Y = (a: number) => 350 - a * 25.5;
+const pathOf = (v: (number | null)[]) =>
+  v.map((a, i) => (a === null ? null : [X(steps[i]), Y(a)]))
+    .filter((p): p is number[] => p !== null)
+    .map((p, i) => `${i ? 'L' : 'M'} ${p[0]},${p[1]}`).join(' ');
+const marker = (m: Shape, x: number, y: number) =>
+  m === 'square' ? `M ${x - 4},${y - 4} h 8 v 8 h -8 Z`
+  : m === 'diamond' ? `M ${x},${y - 5.5} l 5.5,5.5 -5.5,5.5 -5.5,-5.5 Z`
+  : m === 'triangle' ? `M ${x},${y - 5.5} l 5,9.5 h -10 Z`
+  : `M ${x - 4.5},${y} a 4.5,4.5 0 1 0 9,0 a 4.5,4.5 0 1 0 -9,0 Z`;
+const legend = (i: number) => ({ x: 40 + (i % 3) * 290, y: 428 + Math.floor(i / 3) * 22 });
+---
+<svg class="dg" viewBox="0 0 900 520" role="img" aria-label="Line chart of dev accuracy over 300 GRPO training steps across Rounds 1 through 4. Round 4 runs cluster between 10.9 and 12.2 percent without collapsing, while earlier process-reward and milestone-reward runs collapse after steps 50 to 100." xmlns="http://www.w3.org/2000/svg">
+  <title>GRPO dev accuracy over training steps</title>
+  <rect x="70" y="14" width="810" height="336" style="fill:var(--dg-surface);stroke:var(--dg-faint)" fill-opacity="0.5"></rect>
+  {steps.map((s) => (
+    <g>
+      <line x1={X(s)} y1="14" x2={X(s)} y2="350" style="stroke:var(--dg-faint)" stroke-dasharray="3 3"></line>
+      <text class="dg-t dg-t-sm dg-t-muted" x={X(s)} y="370" text-anchor="middle">{s}</text>
+    </g>
+  ))}
+  {[0, 2, 4, 6, 8, 10, 12].map((t) => (
+    <g>
+      <line x1="70" y1={Y(t)} x2="880" y2={Y(t)} style="stroke:var(--dg-faint)" stroke-dasharray="3 3"></line>
+      <text class="dg-t dg-t-sm dg-t-muted" x="60" y={Y(t) + 5} text-anchor="end">{t}%</text>
+    </g>
+  ))}
+  <line class="dg-line-muted dg-dash" x1="70" y1={Y(3.8)} x2="880" y2={Y(3.8)}></line>
+  <text class="dg-t dg-t-sm dg-t-muted" x="710" y={Y(3.8) + 18} text-anchor="middle">Plain SFT dev (3.8%)</text>
+  {series.map((s) => (
+    <g>
+      <path d={pathOf(s.v)} fill="none" style={`stroke:${s.c};stroke-width:2.5`} stroke-dasharray={s.dash}></path>
+      {s.v.map((a, i) => a !== null && <path d={marker(s.m, X(steps[i]), Y(a))} style={`fill:${s.c}`}></path>)}
+    </g>
+  ))}
+  <text class="dg-t dg-bold" style="font-size:14px" x="475" y="398" text-anchor="middle">GRPO training step</text>
+  <text class="dg-t dg-bold" style="font-size:14px" x="18" y="182" text-anchor="middle" transform="rotate(-90 18 182)">Dev accuracy (%)</text>
+  {series.map((s, i) => {
+    const { x, y } = legend(i);
+    return (
+      <g>
+        <line x1={x} y1={y} x2={x + 30} y2={y} style={`stroke:${s.c};stroke-width:2.5`} stroke-dasharray={s.dash}></line>
+        <path d={marker(s.m, x + 15, y)} style={`fill:${s.c}`}></path>
+        <text class="dg-t" style="font-size:14px" x={x + 38} y={y + 5}>{s.name}</text>
+      </g>
+    );
+  })}
+</svg>

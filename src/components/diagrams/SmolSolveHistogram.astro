@@ -1,0 +1,37 @@
+---
+/** Solve counts out of 8 samples on the GSM8K train pool (k = 0 omitted). */
+import { C } from './chartColors';
+const sft = [747, 126, 33, 5, 1, 0, 0, 0];
+const grpo = [976, 318, 135, 75, 31, 17, 3, 0];
+const slot = 101;
+const X = (i: number) => 76 + i * slot;
+const Y = (n: number) => 340 - n * 0.29;
+---
+<svg class="dg" viewBox="0 0 900 440" role="img" aria-label="Grouped histogram of how many of 8 samples solved each train question. Tool SFT: 747, 126, 33, 5, 1, 0, 0, 0 questions for 1 to 8 solves. Tool GRPO: 976, 318, 135, 75, 31, 17, 3, 0. The curriculum pool covers 1 to 6 solves." xmlns="http://www.w3.org/2000/svg">
+  <title>Solve counts out of 8 samples</title>
+  <rect x="70" y="14" width="820" height="326" style="fill:var(--dg-surface);stroke:var(--dg-faint)" fill-opacity="0.5"></rect>
+  <rect x="70" y="14" width={6 * slot + 6} height="326" style="fill:var(--dg-accent-soft)"></rect>
+  <line class="dg-line-accent dg-dash" x1={76 + 6 * slot} y1="14" x2={76 + 6 * slot} y2="340"></line>
+  <text class="dg-t dg-t-accent dg-bold" style="font-size:14px" x="440" y="38" text-anchor="middle">Curriculum GRPO pool (Tool SFT k ∈ [1..6] = 912 questions)</text>
+  {[0, 250, 500, 750, 1000].map((t) => (
+    <g>
+      <line x1="70" y1={Y(t)} x2="890" y2={Y(t)} style="stroke:var(--dg-faint)" stroke-dasharray="3 3"></line>
+      <text class="dg-t dg-t-sm dg-t-muted" x="62" y={Y(t) + 5} text-anchor="end">{t}</text>
+    </g>
+  ))}
+  {sft.map((a, i) => (
+    <g>
+      <rect x={X(i) + 10} y={Y(a)} width="40" height={a * 0.29} rx="2" style={`fill:${C.indigo}`}></rect>
+      <rect x={X(i) + 52} y={Y(grpo[i])} width="40" height={grpo[i] * 0.29} rx="2" style={`fill:${C.sky}`}></rect>
+      {a > 0 && <text class="dg-t dg-t-sm" x={X(i) + 30} y={Y(a) - 5} text-anchor="middle">{a}</text>}
+      {grpo[i] > 0 && <text class="dg-t dg-t-sm" x={X(i) + 72} y={Y(grpo[i]) - 5} text-anchor="middle">{grpo[i]}</text>}
+      <text class="dg-t" style="font-size:14px" x={X(i) + 51} y="360" text-anchor="middle">{i + 1}/8</text>
+    </g>
+  ))}
+  <text class="dg-t dg-bold" style="font-size:14px" x="480" y="386" text-anchor="middle">Correct samples out of 8</text>
+  <text class="dg-t dg-bold" style="font-size:14px" x="18" y="177" text-anchor="middle" transform="rotate(-90 18 177)">Number of questions</text>
+  <rect x="250" y="410" width="14" height="14" rx="3" style={`fill:${C.indigo}`}></rect>
+  <text class="dg-t" style="font-size:14px" x="272" y="422">Tool SFT (14.1% ≥1/8)</text>
+  <rect x="500" y="410" width="14" height="14" rx="3" style={`fill:${C.sky}`}></rect>
+  <text class="dg-t" style="font-size:14px" x="522" y="422">Tool GRPO (24.0% ≥1/8)</text>
+</svg>

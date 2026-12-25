@@ -1,0 +1,131 @@
+---
+/** Round 5: Test-set Greedy vs. Vote 16 vs. Solved-in-32 (left) and GRPO dev curves over steps (right). */
+import { C } from './chartColors';
+
+// Left panel: grouped bars on official test set (n = 1,319)
+const groups = [
+  { label: '1M SFT', greedy: 42.68, vote16: 51.10, pass32: 81.3 },
+  { label: '1M+3e-5', greedy: 52.08, vote16: 55.12, pass32: 73.8 },
+  { label: '9.7M SFT', greedy: 61.33, vote16: 70.43, pass32: 90.4 },
+  { label: '9.7M+1e-5', greedy: 68.61, vote16: 72.48, pass32: 86.1 },
+  { label: '9.7M+3e-5', greedy: 69.90, vote16: 71.34, pass32: 82.8 },
+];
+const LX0 = 54;
+const LY0 = 290;
+const LH = 230; // 0..100%
+const ly = (p: number) => LY0 - (p / 100) * LH;
+const gSpacing = 72;
+const bw = 15;
+
+// Right panel: GRPO dev accuracy (n = 1,000, greedy %) every 50 steps
+const RX0 = 492;
+const RW = 384; // 0..1000 steps
+const RY0 = 290;
+const RH = 230; // 45..80%
+const rx = (s: number) => RX0 + (s / 1000) * RW;
+const ry = (a: number) => RY0 - ((a - 45) / 35) * RH;
+
+const curves: { name: string; color: string; dash?: string; pts: [number, number][] }[] = [
+  {
+    name: '9.7M + GRPO (3e-5)',
+    color: C.amber,
+    pts: [[0,70.0],[50,72.5],[100,72.9],[150,72.9],[200,73.9],[250,74.2],[300,74.4],[350,74.0],[400,74.5],[450,73.5],[500,74.6],[550,73.8],[600,73.8],[650,73.8],[700,74.2],[750,74.5],[800,74.1],[850,73.9],[900,74.2],[950,74.6],[1000,74.7]],
+  },
+  {
+    name: '9.7M + GRPO (1e-5)',
+    color: C.accentStrong,
+    pts: [[0,70.0],[50,71.2],[100,72.4],[150,72.7],[200,71.9],[250,73.5],[300,72.4],[350,72.8],[400,73.2],[450,73.8],[500,73.7],[550,74.2],[600,73.3],[650,73.4],[700,74.0],[750,73.6],[800,74.1],[850,73.9],[900,74.1],[950,74.2],[1000,74.2]],
+  },
+  {
+    name: '1M + GRPO (3e-5)',
+    color: C.violet,
+    pts: [[0,46.9],[50,50.3],[100,51.3],[150,53.6],[200,53.0],[250,54.1],[300,52.9],[350,54.0],[400,54.4],[450,54.7],[500,56.2]],
+  },
+  {
+    name: '1M + GRPO (1e-5)',
+    color: C.teal,
+    pts: [[0,46.9],[50,49.4],[100,50.2],[150,51.3],[200,53.1],[250,53.7],[300,52.9],[350,54.2],[400,54.0],[450,53.9],[500,53.9]],
+  },
+  {
+    name: '1M + GRPO (3e-6)',
+    color: C.sky,
+    dash: '4 3',
+    pts: [[0,46.9],[50,46.6],[100,48.2],[150,49.0],[200,49.4],[250,50.4],[300,50.0],[350,50.2],[400,50.9],[450,50.7],[500,50.8]],
+  },
+];
+const toPath = (pts: [number, number][]) => pts.map(([s, a], i) => `${i ? 'L' : 'M'} ${rx(s).toFixed(1)},${ry(a).toFixed(1)}`).join(' ');
+---
+<svg class="dg" viewBox="0 0 900 398" role="img" aria-label="Two-panel chart for Round 5. Left: test-set greedy accuracy, Vote 16 majority vote, and Solved-in-32 oracle ceiling for 1M SFT, 1M+3e-5, 9.7M SFT, 9.7M+1e-5, and 9.7M+3e-5. Right: dev accuracy curves over GRPO training steps up to 1000, climbing from 46.9% to 56.2% for 1M SFT and from 70.0% to 74.7% for full 9.7M SFT." xmlns="http://www.w3.org/2000/svg">
+  <title>Round 5: Greedy vs. voting diversity trade-off and GRPO dev curves</title>
+
+  <!-- Left panel: Greedy vs Vote 16 vs Solved in 32 -->
+  <text class="dg-t dg-bold" style="font-size:14px" x={LX0 + 180} y="26" text-anchor="middle">Test: Greedy vs. Vote 16 vs. Solved in 32</text>
+  <rect x={LX0} y={ly(100)} width="368" height={LH} style="fill:var(--dg-surface);stroke:var(--dg-faint)" fill-opacity="0.5"></rect>
+  {[0, 20, 40, 60, 80, 100].map((t) => (
+    <g>
+      <line x1={LX0} y1={ly(t)} x2={LX0 + 368} y2={ly(t)} style="stroke:var(--dg-faint)" stroke-dasharray="3 3"></line>
+      <text class="dg-t dg-t-sm dg-t-muted" x={LX0 - 8} y={ly(t) + 4} text-anchor="end">{t}%</text>
+    </g>
+  ))}
+  {groups.map((g, i) => {
+    const cx = LX0 + 40 + i * gSpacing;
+    return (
+      <g>
+        <rect x={cx - 24} y={ly(g.greedy)} width={bw} height={LY0 - ly(g.greedy)} rx="2" style={`fill:${C.accentStrong}`}></rect>
+        <text class="dg-t" style="font-size:9.5px" x={cx - 16.5} y={ly(g.greedy) - 4} text-anchor="middle">{Math.round(g.greedy)}</text>
+        <rect x={cx - 7.5} y={ly(g.vote16)} width={bw} height={LY0 - ly(g.vote16)} rx="2" style={`fill:${C.violet}`}></rect>
+        <text class="dg-t" style="font-size:9.5px" x={cx} y={ly(g.vote16) - 4} text-anchor="middle">{Math.round(g.vote16)}</text>
+        <rect x={cx + 9} y={ly(g.pass32)} width={bw} height={LY0 - ly(g.pass32)} rx="2" style={`fill:${C.muted2}`} fill-opacity="0.7"></rect>
+        <text class="dg-t dg-t-muted" style="font-size:9.5px" x={cx + 16.5} y={ly(g.pass32) - 4} text-anchor="middle">{Math.round(g.pass32)}</text>
+        <text class="dg-t dg-t-sm" style="font-size:11px" x={cx} y={LY0 + 18} text-anchor="middle">{g.label}</text>
+      </g>
+    );
+  })}
+  <line class="dg-line-muted" x1={LX0} y1={LY0} x2={LX0 + 368} y2={LY0}></line>
+  <!-- Left legend -->
+  <g transform={`translate(${LX0 + 18}, 338)`}>
+    <rect x="0" y="-10" width="12" height="12" rx="2" style={`fill:${C.accentStrong}`}></rect>
+    <text class="dg-t" style="font-size:12.5px" x="17" y="0">Greedy</text>
+    <rect x="86" y="-10" width="12" height="12" rx="2" style={`fill:${C.violet}`}></rect>
+    <text class="dg-t" style="font-size:12.5px" x="103" y="0">Vote 16 (T=0.7)</text>
+    <rect x="218" y="-10" width="12" height="12" rx="2" style={`fill:${C.muted2}`} fill-opacity="0.7"></rect>
+    <text class="dg-t" style="font-size:12.5px" x="235" y="0">Solved in 32 (oracle)</text>
+  </g>
+
+  <!-- Right panel: GRPO dev curves -->
+  <text class="dg-t dg-bold" style="font-size:14px" x={RX0 + RW / 2} y="26" text-anchor="middle">Dev: Round 5 GRPO Curves (steps 0–1000)</text>
+  <rect x={RX0} y={ry(80)} width={RW} height={RH} style="fill:var(--dg-surface);stroke:var(--dg-faint)" fill-opacity="0.5"></rect>
+  {[0, 200, 400, 600, 800, 1000].map((s) => (
+    <g>
+      <line x1={rx(s)} y1={ry(80)} x2={rx(s)} y2={RY0} style="stroke:var(--dg-faint)" stroke-dasharray="3 3"></line>
+      <text class="dg-t dg-t-sm dg-t-muted" x={rx(s)} y={RY0 + 18} text-anchor="middle">{s}</text>
+    </g>
+  ))}
+  {[45, 50, 55, 60, 65, 70, 75, 80].map((t) => (
+    <g>
+      <line x1={RX0} y1={ry(t)} x2={RX0 + RW} y2={ry(t)} style="stroke:var(--dg-faint)" stroke-dasharray="3 3"></line>
+      <text class="dg-t dg-t-sm dg-t-muted" x={RX0 - 8} y={ry(t) + 4} text-anchor="end">{t}%</text>
+    </g>
+  ))}
+  <text class="dg-t dg-t-sm dg-t-muted" x={RX0 + RW / 2} y={RY0 + 36} text-anchor="middle">GRPO training step (64 q × 16 samples/step)</text>
+  {curves.map((c) => (
+    <g>
+      <path d={toPath(c.pts)} fill="none" style={`stroke:${c.color};stroke-width:2.3`} stroke-dasharray={c.dash}></path>
+      <circle cx={rx(c.pts[c.pts.length - 1][0])} cy={ry(c.pts[c.pts.length - 1][1])} r="3.2" style={`fill:${c.color}`}></circle>
+    </g>
+  ))}
+  <line class="dg-line-muted" x1={RX0} y1={RY0} x2={RX0 + RW} y2={RY0}></line>
+  <!-- Right legend -->
+  {curves.map((c, i) => {
+    const col = i % 2;
+    const row = Math.floor(i / 2);
+    const lx = RX0 + col * 198;
+    const lyL = 348 + row * 19;
+    return (
+      <g>
+        <line x1={lx} y1={lyL} x2={lx + 22} y2={lyL} style={`stroke:${c.color};stroke-width:2.3`} stroke-dasharray={c.dash}></line>
+        <text class="dg-t" style="font-size:12px" x={lx + 28} y={lyL + 4}>{c.name}</text>
+      </g>
+    );
+  })}
+</svg>

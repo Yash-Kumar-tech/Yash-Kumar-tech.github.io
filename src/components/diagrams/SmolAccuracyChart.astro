@@ -1,0 +1,51 @@
+---
+/** Teaser chart: vertical bar progression of the best GSM8K test accuracy from each round (Rounds 1–6) plus the Plain SFT baseline. */
+import { C } from './chartColors';
+const cols = [
+  { group: 'Baseline', name: 'Plain SFT', acc: 3.26, lo: 2.43, hi: 4.36, color: C.muted },
+  { group: 'Round 1', name: 'Tool GRPO', acc: 7.28, lo: 6.00, hi: 8.81, color: C.indigo },
+  { group: 'Round 2', name: 'Curriculum', acc: 10.24, lo: 8.72, hi: 11.99, color: C.teal },
+  { group: 'Round 3', name: 'Self-Gen + Cur.', acc: 11.83, lo: 10.19, hi: 13.68, color: C.violet },
+  { group: 'Round 4', name: 'GRPO A (gated)*', acc: 11.68, lo: 10.05, hi: 13.52, color: C.sky },
+  { group: 'Round 5', name: '9.7M + GRPO', acc: 69.90, lo: 67.40, hi: 72.30, color: C.accentStrong },
+  { group: 'Round 6', name: 'Mixed GRPO†', acc: 69.67, lo: 67.10, hi: 72.10, color: C.accent },
+] as const;
+const X0 = 66;
+const PLOT_W = 804;
+const Y_TOP = 36;
+const Y_BOT = 314;
+const MAX_PCT = 82;
+const y = (p: number) => Y_BOT - (p / MAX_PCT) * (Y_BOT - Y_TOP);
+const step = PLOT_W / cols.length;
+const barW = 60;
+const cx = (i: number) => X0 + step * (i + 0.5);
+---
+<svg class="dg" viewBox="0 0 900 388" role="img" aria-label="Vertical bar chart showing the best GSM8K test accuracy from each round (Rounds 1 through 6) plus the Plain SFT baseline, with Wilson 95% confidence intervals. Accuracy progresses from 3.26% baseline to 7.28% (Round 1), 10.24% (Round 2), 11.83% (Round 3), 11.68% (Round 4), 69.90% (Round 5), and 69.67% (Round 6, best on SVAMP and ASDiv)." xmlns="http://www.w3.org/2000/svg">
+  <title>Best GSM8K test accuracy per round</title>
+  <rect x={X0} y={Y_TOP} width={PLOT_W} height={Y_BOT - Y_TOP} style="fill:var(--dg-surface);stroke:var(--dg-faint)" fill-opacity="0.45"></rect>
+  {[0, 15, 30, 45, 60, 75].map((t) => (
+    <g>
+      <line x1={X0} y1={y(t)} x2={X0 + PLOT_W} y2={y(t)} style="stroke:var(--dg-faint)" stroke-dasharray="3 3"></line>
+      <text class="dg-t dg-t-sm dg-t-muted" x={X0 - 10} y={y(t) + 4} text-anchor="end">{t}%</text>
+    </g>
+  ))}
+  <line x1={X0 + step * 5} y1={Y_TOP} x2={X0 + step * 5} y2={Y_BOT} style="stroke:var(--dg-faint)" stroke-width="1" stroke-dasharray="6 4"></line>
+  <text class="dg-t dg-t-sm dg-t-muted" x={X0 + step * 2.5} y={Y_TOP - 12} text-anchor="middle">GSM8K train only (#### format)</text>
+  <text class="dg-t dg-t-sm dg-t-muted" x={X0 + step * 6} y={Y_TOP - 12} text-anchor="middle">TinyGSM Python</text>
+  {cols.map((c, i) => {
+    const xCenter = cx(i);
+    const isPeak = i === 5;
+    return (
+      <g>
+        <rect x={xCenter - barW / 2} y={y(c.acc)} width={barW} height={Y_BOT - y(c.acc)} rx="4" style={`fill:${c.color}`}></rect>
+        <path class="dg-line dg-thin" d={`M ${xCenter},${y(c.lo)} V ${y(c.hi)} M ${xCenter - 7},${y(c.lo)} h 14 M ${xCenter - 7},${y(c.hi)} h 14`}></path>
+        <text class={`dg-t ${isPeak ? 'dg-bold' : ''}`} style={`font-size:${isPeak ? '13.5px' : '12.5px'}`} x={xCenter} y={y(c.hi) - 8} text-anchor="middle">{c.acc.toFixed(2)}%</text>
+        <text class={`dg-t ${isPeak ? 'dg-bold' : ''}`} style="font-size:13px" x={xCenter} y={Y_BOT + 22} text-anchor="middle">{c.group}</text>
+        <text class="dg-t dg-t-sm dg-t-muted" style="font-size:11.5px" x={xCenter} y={Y_BOT + 40} text-anchor="middle">{c.name}</text>
+      </g>
+    );
+  })}
+  <line class="dg-line-muted" x1={X0} y1={Y_TOP} x2={X0} y2={Y_BOT}></line>
+  <line class="dg-line-muted" x1={X0} y1={Y_BOT} x2={X0 + PLOT_W} y2={Y_BOT}></line>
+  <text class="dg-t dg-bold" style="font-size:13.5px" x="20" y={(Y_TOP + Y_BOT) / 2} text-anchor="middle" transform={`rotate(-90 20 ${(Y_TOP + Y_BOT) / 2})`}>Test accuracy (%, greedy)</text>
+</svg>

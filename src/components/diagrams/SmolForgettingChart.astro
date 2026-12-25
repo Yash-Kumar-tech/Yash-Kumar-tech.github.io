@@ -1,0 +1,95 @@
+---
+/** 2x2 chart contrasting GSM8K math test gains against general reasoning degradation (ARC-Easy, ARC-Challenge, HellaSwag). */
+import { C } from './chartColors';
+
+type Pt = [number, number] | null; // [lo, hi] (equal for single runs; null when not run on test)
+const labels = ['Base', 'Inst.', 'R1–4', '1M·1e-4', '2M·1e-4', '1M·3e-4', '1M+GRPO', '9.7M', '9.7M+GRPO', 'Mixed'];
+const panels: { title: string; color: string; yMin: number; yMax: number; ticks: number[]; pts: Pt[]; endLabel?: string }[] = [
+  {
+    title: 'GSM8K Test (↑ math)',
+    color: C.green,
+    yMin: 0, yMax: 75, ticks: [0, 25, 50, 75],
+    pts: [[1.5,1.5],[2.1,2.1],[3.3,11.8],null,[43.3,43.3],[42.7,42.7],[48.8,52.1],[61.3,61.3],[68.6,69.9],[69.4,69.7]],
+    endLabel: '69.7',
+  },
+  {
+    title: 'ARC-Easy (↓ general)',
+    color: C.accentStrong,
+    yMin: 20, yMax: 65, ticks: [20, 35, 50, 65],
+    pts: [[58.5,58.5],[48.7,48.7],[45.7,51.9],[42.6,42.6],[41.3,41.3],[38.3,38.3],[35.8,37.2],[33.5,33.5],[32.4,33.3],[33.1,33.3]],
+  },
+  {
+    title: 'ARC-Challenge (↓ general)',
+    color: C.violet,
+    yMin: 18, yMax: 34, ticks: [18, 22, 26, 30, 34],
+    pts: [[29.6,29.6],[27.8,27.8],[28.1,29.3],[27.2,27.2],[27.1,27.1],[27.0,27.0],[26.5,27.5],[22.4,22.4],[23.2,23.8],[23.0,23.4]],
+  },
+  {
+    title: 'HellaSwag (↓ general)',
+    color: C.teal,
+    yMin: 24, yMax: 48, ticks: [24, 32, 40, 48],
+    pts: [[43.1,43.1],[43.0,43.0],[42.6,43.8],[40.2,40.2],[38.6,38.6],[36.4,36.4],[36.6,36.8],[29.9,29.9],[29.8,30.0],[30.0,30.0]],
+  },
+];
+
+const PW = 382;
+const PH = 186;
+const COL_GAP = 54;
+const ROW_GAP = 92;
+const X_START = 48;
+const Y_START = 34;
+const xOf = (i: number) => X_START + (i / (labels.length - 1)) * (PW - 32) + 16;
+const mid = (p: [number, number]) => (p[0] + p[1]) / 2;
+---
+<svg class="dg" viewBox="0 0 900 582" role="img" aria-label="2x2 chart contrasting GSM8K test accuracy climbing from 1.5% (Base) to 69.9% (9.7M+GRPO) against ARC-Easy falling from 58.5 to 33.1, ARC-Challenge from 29.6 to 23.0, and HellaSwag from 43.1 to 30.0." xmlns="http://www.w3.org/2000/svg">
+  <title>GSM8K math gains vs. general reasoning degradation</title>
+  {panels.map((panel, pi) => {
+    const col = pi % 2;
+    const row = Math.floor(pi / 2);
+    const ox = col * (PW + COL_GAP);
+    const oy = Y_START + row * (PH + ROW_GAP);
+    const yOf = (v: number) => oy + PH - ((v - panel.yMin) / (panel.yMax - panel.yMin)) * PH;
+    const pathD = panel.pts
+      .map((p, i) => (p ? { x: ox + xOf(i), y: yOf(mid(p)) } : null))
+      .filter((p): p is { x: number; y: number } => p !== null)
+      .map((p, i) => `${i ? 'L' : 'M'} ${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+      .join(' ');
+    const basePt = panel.pts[0]!;
+    const finalPt = panel.pts[panel.pts.length - 1]!;
+    const baseY = yOf(basePt[0]);
+    return (
+      <g>
+        <text class="dg-t dg-bold" style="font-size:14.5px" x={ox + X_START + PW / 2} y={oy - 12} text-anchor="middle">{panel.title}</text>
+        <rect x={ox + X_START} y={oy} width={PW} height={PH} style="fill:var(--dg-surface);stroke:var(--dg-faint)" fill-opacity="0.45"></rect>
+        {panel.ticks.map((t) => (
+          <g>
+            <line x1={ox + X_START} y1={yOf(t)} x2={ox + X_START + PW} y2={yOf(t)} style="stroke:var(--dg-faint)" stroke-dasharray="3 3"></line>
+            <text class="dg-t dg-t-sm dg-t-muted" style="font-size:11.5px" x={ox + X_START - 8} y={yOf(t) + 4} text-anchor="end">{t}</text>
+          </g>
+        ))}
+        <line x1={ox + X_START} y1={baseY} x2={ox + X_START + PW} y2={baseY} style="stroke:var(--dg-muted)" stroke-width="1" stroke-dasharray="4 3" stroke-opacity="0.7"></line>
+        <path d={pathD} fill="none" style={`stroke:${panel.color};stroke-width:2.5`}></path>
+        {panel.pts.map((p, i) => {
+          if (!p) return null;
+          const cx = ox + xOf(i);
+          const isRange = p[1] > p[0];
+          return (
+            <g>
+              {isRange && (
+                <path d={`M ${cx},${yOf(p[0])} V ${yOf(p[1])} M ${cx - 4},${yOf(p[0])} h 8 M ${cx - 4},${yOf(p[1])} h 8`} style={`stroke:${panel.color};stroke-width:2`}></path>
+              )}
+              <circle cx={cx} cy={yOf(mid(p))} r={isRange ? 3 : 3.6} style={`fill:${panel.color}`}></circle>
+            </g>
+          );
+        })}
+        <text class="dg-t dg-bold" style="font-size:11.5px" x={ox + xOf(0) + 6} y={pi === 0 ? yOf(basePt[0]) - 8 : yOf(basePt[0]) - 7} text-anchor="start">{basePt[0].toFixed(1)}</text>
+        <text class="dg-t dg-bold" style="font-size:11.5px" x={ox + xOf(labels.length - 1)} y={pi === 0 ? yOf(mid(finalPt)) - 10 : yOf(mid(finalPt)) + 16} text-anchor="end">{panel.endLabel ?? finalPt[0].toFixed(1)}</text>
+        <line class="dg-line-muted" x1={ox + X_START} y1={oy + PH} x2={ox + X_START + PW} y2={oy + PH}></line>
+        {labels.map((lbl, i) => (
+          <text class="dg-t dg-t-muted" style="font-size:10.5px" x={ox + xOf(i)} y={oy + PH + 13} text-anchor="end" transform={`rotate(-35 ${ox + xOf(i)} ${oy + PH + 13})`}>{lbl}</text>
+        ))}
+      </g>
+    );
+  })}
+  <text class="dg-t dg-t-sm dg-t-muted" style="font-size:11.5px" x="450" y="570" text-anchor="middle">Dashed line = Base SmolLM2-135M; whiskers show min–max range across grouped runs. (1M·1e-4 was dev-only, omitted from GSM8K test.)</text>
+</svg>

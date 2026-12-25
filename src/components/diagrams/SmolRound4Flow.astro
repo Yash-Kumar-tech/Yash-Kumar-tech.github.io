@@ -1,0 +1,91 @@
+---
+/** Compact flowchart comparing Round 3 (single-sampler stacking) vs. Round 4 (wider hinted sampling + gated reward ablation). */
+import { C } from './chartColors';
+---
+<svg class="dg" viewBox="0 0 900 250" role="img" aria-label="Flowchart comparing Round 3 (single sampler into Self-Gen SFT + Curriculum) with Round 4 (union of Round 3 best and Iterated Curriculum with 16 samples each plus hinted samples on unsolved questions, feeding Hinted SFT A, paired corr vs gated GRPO arms, then iteration B)." xmlns="http://www.w3.org/2000/svg">
+  <title>Round 3 vs. Round 4 pipeline</title>
+  <defs>
+    <marker id="r4arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" style="fill:var(--dg-muted)"></path>
+    </marker>
+  </defs>
+
+  <!-- Row 1: Round 3 -->
+  <text class="dg-t dg-bold" style="font-size:12.5px" x="20" y="42">Round 3</text>
+  <text class="dg-t dg-t-sm dg-t-muted" x="20" y="57">peak 11.83%</text>
+
+  <rect x="122" y="22" width="136" height="44" rx="6" style={`fill:var(--dg-surface);stroke:${C.muted}`}></rect>
+  <text class="dg-t dg-t-sm" x="190" y="41" text-anchor="middle">Tool GRPO (8/q)</text>
+  <text class="dg-t dg-t-sm dg-t-muted" style="font-size:11px" x="190" y="56" text-anchor="middle">1 sampler</text>
+
+  <line x1="258" y1="44" x2="294" y2="44" style="stroke:var(--dg-muted);stroke-width:1.6" marker-end="url(#r4arr)"></line>
+
+  <rect x="298" y="22" width="128" height="44" rx="6" style={`fill:var(--dg-surface);stroke:${C.violet}`}></rect>
+  <text class="dg-t dg-t-sm" x="362" y="41" text-anchor="middle">Self-Gen SFT v1</text>
+  <text class="dg-t dg-t-sm dg-t-muted" style="font-size:11px" x="362" y="56" text-anchor="middle">from base (7.58%)</text>
+
+  <line x1="426" y1="44" x2="462" y2="44" style="stroke:var(--dg-muted);stroke-width:1.6" marker-end="url(#r4arr)"></line>
+
+  <rect x="466" y="22" width="150" height="44" rx="6" style={`fill:var(--dg-surface);stroke:${C.accentStrong};stroke-width:1.8`}></rect>
+  <text class="dg-t dg-t-sm dg-bold" x="541" y="41" text-anchor="middle">Self-Gen + Cur.</text>
+  <text class="dg-t dg-t-sm dg-t-muted" style="font-size:11px" x="541" y="56" text-anchor="middle">1,389 q pool → 11.83%</text>
+
+  <!-- Divider -->
+  <line x1="20" y1="88" x2="880" y2="88" style="stroke:var(--dg-faint)" stroke-dasharray="5 4"></line>
+
+  <!-- Row 2: Round 4 -->
+  <text class="dg-t dg-bold" style="font-size:12.5px" x="20" y="148">Round 4</text>
+  <text class="dg-t dg-t-sm dg-t-muted" x="20" y="163">11.68% tie</text>
+
+  <!-- Samplers -->
+  <rect x="122" y="108" width="136" height="44" rx="6" style={`fill:var(--dg-surface);stroke:${C.sky}`}></rect>
+  <text class="dg-t dg-t-sm" x="190" y="127" text-anchor="middle">R3 best + Iterated Cur.</text>
+  <text class="dg-t dg-t-sm dg-t-muted" style="font-size:11px" x="190" y="142" text-anchor="middle">16/q each (41.4% union)</text>
+
+  <rect x="122" y="164" width="136" height="44" rx="6" style={`fill:var(--dg-surface);stroke:${C.amber}`}></rect>
+  <text class="dg-t dg-t-sm" x="190" y="183" text-anchor="middle">Hinted samples</text>
+  <text class="dg-t dg-t-sm dg-t-muted" style="font-size:11px" x="190" y="198" text-anchor="middle">1st step given (~23.6%)</text>
+
+  <path d="M 258,130 H 278 V 156 H 294" fill="none" style="stroke:var(--dg-muted);stroke-width:1.6" marker-end="url(#r4arr)"></path>
+  <path d="M 258,186 H 278 V 156" fill="none" style="stroke:var(--dg-muted);stroke-width:1.6"></path>
+
+  <!-- sftA -->
+  <rect x="298" y="134" width="128" height="44" rx="6" style={`fill:var(--dg-surface);stroke:${C.violet}`}></rect>
+  <text class="dg-t dg-t-sm" x="362" y="153" text-anchor="middle">Hinted SFT A</text>
+  <text class="dg-t dg-t-sm dg-t-muted" style="font-size:11px" x="362" y="168" text-anchor="middle">gold + 4,017 valid</text>
+
+  <!-- Fork to A corr / gated -->
+  <path d="M 426,156 H 446 V 130 H 462" fill="none" style="stroke:var(--dg-muted);stroke-width:1.6" marker-end="url(#r4arr)"></path>
+  <path d="M 446,156 V 186 H 462" fill="none" style="stroke:var(--dg-muted);stroke-width:1.6" marker-end="url(#r4arr)"></path>
+
+  <rect x="466" y="108" width="144" height="44" rx="6" style={`fill:var(--dg-surface);stroke:${C.teal}`}></rect>
+  <text class="dg-t dg-t-sm" x="538" y="127" text-anchor="middle">GRPO A (corr)</text>
+  <text class="dg-t dg-t-sm dg-t-muted" style="font-size:11px" x="538" y="142" text-anchor="middle">correctness → 10.99%</text>
+
+  <rect x="466" y="164" width="144" height="44" rx="6" style={`fill:var(--dg-surface);stroke:${C.accentStrong};stroke-width:1.8`}></rect>
+  <text class="dg-t dg-t-sm dg-bold" x="538" y="183" text-anchor="middle">GRPO A (gated)</text>
+  <text class="dg-t dg-t-sm dg-t-muted" style="font-size:11px" x="538" y="198" text-anchor="middle">chain-gated → 11.68%</text>
+
+  <!-- Into B -->
+  <line x1="610" y1="186" x2="644" y2="186" style="stroke:var(--dg-muted);stroke-width:1.6" marker-end="url(#r4arr)"></line>
+  <text class="dg-t dg-t-sm dg-t-muted" style="font-size:10.5px" x="627" y="177" text-anchor="middle">16/q</text>
+
+  <rect x="648" y="134" width="90" height="44" rx="6" style={`fill:var(--dg-surface);stroke:${C.violet}`}></rect>
+  <text class="dg-t dg-t-sm" x="693" y="153" text-anchor="middle">Hinted SFT B</text>
+  <text class="dg-t dg-t-sm dg-t-muted" style="font-size:11px" x="693" y="168" text-anchor="middle">9.55% test</text>
+  <line x1="644" y1="186" x2="644" y2="156" style="stroke:var(--dg-muted);stroke-width:1.6"></line>
+
+  <!-- Fork to B corr / gated -->
+  <path d="M 738,156 H 752 V 130 H 762" fill="none" style="stroke:var(--dg-muted);stroke-width:1.6" marker-end="url(#r4arr)"></path>
+  <path d="M 752,156 V 186 H 762" fill="none" style="stroke:var(--dg-muted);stroke-width:1.6" marker-end="url(#r4arr)"></path>
+
+  <rect x="766" y="108" width="118" height="44" rx="6" style={`fill:var(--dg-surface);stroke:${C.accentStrong};stroke-width:1.8`}></rect>
+  <text class="dg-t dg-t-sm dg-bold" x="825" y="127" text-anchor="middle">GRPO B (corr)</text>
+  <text class="dg-t dg-t-sm dg-t-muted" style="font-size:11px" x="825" y="142" text-anchor="middle">11.68% test</text>
+
+  <rect x="766" y="164" width="118" height="44" rx="6" style={`fill:var(--dg-surface);stroke:${C.amber}`}></rect>
+  <text class="dg-t dg-t-sm" x="825" y="183" text-anchor="middle">GRPO B (gated)</text>
+  <text class="dg-t dg-t-sm dg-t-muted" style="font-size:11px" x="825" y="198" text-anchor="middle">9.93% test</text>
+
+  <text class="dg-t dg-t-sm dg-t-muted" style="font-size:11px" x="450" y="232" text-anchor="middle">Both Round 4 GRPO pairs reuse the same 1..7/8 curriculum pool and test gated vs. correctness-only rewards.</text>
+</svg>

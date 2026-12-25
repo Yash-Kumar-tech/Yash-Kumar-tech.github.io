@@ -7,14 +7,15 @@ interface Props {
   number?: string | number;
   caption?: string;
   maxWidth?: string;
+  fitMobile?: boolean;
 }
-const { number, caption, maxWidth } = Astro.props;
+const { number, caption, maxWidth, fitMobile = false } = Astro.props;
 ---
 <figure class="not-prose my-8 mx-0 lg:-mx-16">
   <div
     class="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-900/50 p-3 sm:p-4 overflow-x-auto"
   >
-    <div class="mx-auto min-w-[560px]" style={maxWidth ? `max-width:${maxWidth}` : undefined}>
+    <div class={fitMobile ? 'mx-auto w-full' : 'mx-auto min-w-[560px]'} style={maxWidth ? `max-width:${maxWidth}` : undefined}>
       <slot />
     </div>
   </div>

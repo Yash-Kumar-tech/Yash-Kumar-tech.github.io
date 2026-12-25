@@ -24,6 +24,8 @@ interface Props {
   tags?: string[];
   category?: string;
   readingTime?: string;
+  slug?: string;
+  cite?: boolean;
   series?: SeriesInfo;
   seriesPosts?: SeriesPostItem[];
 }
@@ -37,9 +39,26 @@ const {
   tags = [],
   category = 'Engineering',
   readingTime = '6 min read',
+  slug,
+  cite = false,
   series,
   seriesPosts = [],
 } = Astro.props;
+
+const citeKey = slug
+  ? `sonkar${pubDate.getFullYear()}${slug.replace(/^\d{4}-\d{2}-/, '').replace(/[^a-zA-Z0-9]+/g, '_')}`
+  : `sonkar${pubDate.getFullYear()}`;
+const citeMonth = pubDate.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }).toLowerCase();
+const citeUrl = slug
+  ? `https://Yash-Kumar-tech.github.io/blog/${slug}`
+  : 'https://Yash-Kumar-tech.github.io/blog';
+const bibtex = `@misc{${citeKey},
+  title  = {${title}},
+  author = {Yash Sonkar},
+  year   = {${pubDate.getFullYear()}},
+  month  = {${citeMonth}},
+  url    = {${citeUrl}}
+}`;
 
 const formattedDate = new Intl.DateTimeFormat('en-US', {
   year: 'numeric',
@@ -142,6 +161,26 @@ const nextPost = series
       </nav>
     )}
 
+    <!-- Citation Block (optional, gated by frontmatter `cite: true`) -->
+    {cite && (
+      <details class="mt-10 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50/60 dark:bg-neutral-900/40 group">
+        <summary class="px-4 py-2.5 text-xs font-mono text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 cursor-pointer select-none flex items-center justify-between transition-colors">
+          <span>cite this post (BibTeX)</span>
+          <span class="text-[11px] opacity-70 group-open:rotate-180 transition-transform">▾</span>
+        </summary>
+        <div class="relative border-t border-neutral-200 dark:border-neutral-800 px-4 py-3">
+          <pre id="post-bibtex" class="text-xs font-mono text-neutral-700 dark:text-neutral-300 overflow-x-auto leading-relaxed m-0 pr-14 whitespace-pre"><code>{bibtex}</code></pre>
+          <button
+            id="copy-bibtex-btn"
+            type="button"
+            class="absolute top-2.5 right-2.5 px-2 py-0.5 text-[11px] font-mono text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 bg-white/80 dark:bg-neutral-800/80 hover:bg-neutral-100 dark:hover:bg-neutral-700/80 rounded border border-neutral-200 dark:border-neutral-700 transition-colors cursor-pointer"
+          >
+            copy
+          </button>
+        </div>
+      </details>
+    )}
+
     <!-- Post Footer -->
     <footer class="mt-12 pt-6 border-t border-neutral-200 dark:border-neutral-800 text-xs text-neutral-500 dark:text-neutral-400 flex justify-between items-center">
       <span>Yash Sonkar — Speech AI & Systems</span>
@@ -235,6 +274,24 @@ const nextPost = series
 
       pre.appendChild(btn);
     });
+
+    // 3. BibTeX Citation Copy Button
+    const bibBtn = document.getElementById('copy-bibtex-btn');
+    const bibPre = document.getElementById('post-bibtex');
+    if (bibBtn && bibPre && !bibBtn.dataset.bound) {
+      bibBtn.dataset.bound = '1';
+      bibBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(bibPre.innerText.trim());
+          bibBtn.textContent = 'copied ✓';
+          setTimeout(() => {
+            bibBtn.textContent = 'copy';
+          }, 2000);
+        } catch (err) {
+          console.error(err);
+        }
+      });
+    }
   }
 
   setupArticleInteractions();

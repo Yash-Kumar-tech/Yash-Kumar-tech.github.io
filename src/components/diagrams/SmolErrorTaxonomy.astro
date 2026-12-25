@@ -1,0 +1,60 @@
+---
+/** Plain SFT failure breakdown and the in-context arithmetic probe. */
+import { C } from './chartColors';
+const fails = [
+  ['Arithmetic error', 39.2, C.warn],
+  ['Planning error (eq. valid)', 23.9, C.amber],
+  ['No answer / looping', 22.6, C.muted],
+  ['No equations found', 10.7, C.muted2],
+  ['Correct', 3.6, C.green],
+] as const;
+const digits = [
+  ['1-digit', 82.3, C.accent], ['2-digit', 74.1, C.accent2], ['3-digit', 62.1, C.accent3],
+  ['4+ digit', 61.0, C.accent4], ['Overall', 72.0, C.ink],
+] as const;
+const ops = [['×', 82, C.teal], ['÷', 73, C.teal2], ['+', 67, C.teal3], ['−', 60, C.teal4]] as const;
+---
+<svg class="dg" viewBox="0 0 900 400" role="img" aria-label="Left: Plain SFT failures on the dev split, with arithmetic errors at 39.2%, planning errors 23.9%, no answer or looping 22.6%, no equations 10.7% and correct 3.6%. Right: in-context arithmetic probe accuracy falling from 82.3% for one digit to 61% for four or more digits, and by operator 82% multiplication, 73% division, 67% addition, 60% subtraction." xmlns="http://www.w3.org/2000/svg">
+  <title>SFT failure taxonomy and arithmetic probe</title>
+  <text class="dg-t dg-bold" style="font-size:16px" x="225" y="22" text-anchor="middle">Dev failure breakdown</text>
+  {[0, 10, 20, 30, 40].map((t) => (
+    <g>
+      <line x1={190 + t * 5.4} y1="40" x2={190 + t * 5.4} y2="350" style="stroke:var(--dg-faint)" stroke-dasharray="3 3"></line>
+      <text class="dg-t dg-t-sm dg-t-muted" x={190 + t * 5.4} y="370" text-anchor="middle">{t}%</text>
+    </g>
+  ))}
+  {fails.map(([name, v, color], i) => (
+    <g>
+      <text class="dg-t" style="font-size:14px" x="182" y={74 + i * 62} text-anchor="end">{name}</text>
+      <rect x="190" y={50 + i * 62} width={v * 5.4} height="38" rx="3" style={`fill:${color}`}></rect>
+      <text class="dg-t dg-bold" style="font-size:14px" x={197 + v * 5.4} y={74 + i * 62}>{v.toFixed(1)}%</text>
+    </g>
+  ))}
+  <line class="dg-line-muted" x1="190" y1="40" x2="190" y2="350"></line>
+
+  <text class="dg-t dg-bold" style="font-size:16px" x="680" y="22" text-anchor="middle">In-context arithmetic probe</text>
+  {[0, 50, 100].map((t) => (
+    <g>
+      <line x1="510" y1={180 - t * 1.25} x2="890" y2={180 - t * 1.25} style="stroke:var(--dg-faint)" stroke-dasharray="3 3"></line>
+      <text class="dg-t dg-t-sm dg-t-muted" x="502" y={185 - t * 1.25} text-anchor="end">{t}%</text>
+    </g>
+  ))}
+  {digits.map(([name, v, color], i) => (
+    <g>
+      <rect x={522 + i * 74} y={180 - v * 1.25} width="48" height={v * 1.25} rx="3" style={`fill:${color}`}></rect>
+      <text class="dg-t dg-bold" style="font-size:14px" x={546 + i * 74} y={173 - v * 1.25} text-anchor="middle">{v.toFixed(1)}%</text>
+      <text class="dg-t" style="font-size:14px" x={546 + i * 74} y="198" text-anchor="middle">{name}</text>
+    </g>
+  ))}
+  <line class="dg-line-muted" x1="510" y1="180" x2="890" y2="180"></line>
+
+  <text class="dg-t dg-bold" style="font-size:14px" x="510" y="234">By operator</text>
+  {ops.map(([op, v, color], i) => (
+    <g>
+      <rect x={534 + i * 92} y={350 - v} width="56" height={v} rx="3" style={`fill:${color}`}></rect>
+      <text class="dg-t dg-bold" style="font-size:14px" x={562 + i * 92} y={343 - v} text-anchor="middle">{v}%</text>
+      <text class="dg-t dg-bold" style="font-size:18px" x={562 + i * 92} y="372" text-anchor="middle">{op}</text>
+    </g>
+  ))}
+  <line class="dg-line-muted" x1="510" y1="350" x2="890" y2="350"></line>
+</svg>

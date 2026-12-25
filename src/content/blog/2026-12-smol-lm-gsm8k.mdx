@@ -1,0 +1,545 @@
+---
+title: "RL on a 135M Model: Pushing SmolLM2-135M to Do Math"
+description: "How SmolLM2-135M reached 69.90% greedy on GSM8K (9.7M + GRPO), and 69.67% GSM8K / 82.0% SVAMP / 80.1% ASDiv with mixed GRPO."
+pubDate: 2026-12-25
+tags: ["Reinforcement Learning", "GRPO", "Small LLMs", "SmolLM2", "GSM8K", "Tool Use"]
+featured: true
+category: "AI & Systems"
+readingTime: "20 min read"
+cite: true
+---
+
+import Figure from '../../components/diagrams/Figure.astro';
+import SmolAccuracyChart from '../../components/diagrams/SmolAccuracyChart.astro';
+import SmolRoundBars from '../../components/diagrams/SmolRoundBars.astro';
+import SmolErrorTaxonomy from '../../components/diagrams/SmolErrorTaxonomy.astro';
+import SmolFormatScatter from '../../components/diagrams/SmolFormatScatter.astro';
+import SmolSolveHistogram from '../../components/diagrams/SmolSolveHistogram.astro';
+import SmolDevCurves from '../../components/diagrams/SmolDevCurves.astro';
+import SmolRound4Flow from '../../components/diagrams/SmolRound4Flow.astro';
+import SmolRound6Chart from '../../components/diagrams/SmolRound6Chart.astro';
+import SmolForgettingChart from '../../components/diagrams/SmolForgettingChart.astro';
+
+**TL;DR:** Six rounds of post-training took **SmolLM2-135M** from `3.26%` (plain SFT) to **`69.90%` greedy on GSM8K**, using `9.7M` synthetic TinyGSM programs and GRPO. Mixing extra questions into GRPO gave `69.67%` on GSM8K, **`82.0%` on SVAMP**, and **`80.1%` on ASDiv**. The early `~12%` plateau was a data-and-format ceiling, not a model-size one. [Model weights](https://huggingface.co/Yash03813/SmolLM2-135M-GSM8K) · [Code](https://github.com/Yash-Kumar-tech/SmolLM2-135M-GSM8K) · [Demo](https://yash-kumar-tech.github.io/SmolLM2-135M-GSM8K/).
+
+<Figure fitMobile number="1" caption="Best official GSM8K test accuracy (n = 1,319, greedy) from each round (Rounds 1–6) plus the Plain SFT baseline. *Two Round 4 arms tied at 11.68%. †Round 6 (GSM8K scored on a laptop GPU) tied Round 5 on GSM8K and scored best on SVAMP (82.0%) and ASDiv (80.1%). Error bars are Wilson 95% CIs.">
+  <SmolAccuracyChart />
+</Figure>
+
+Most public RL-for-reasoning recipes focus on 7B–70B+ models where base pass rates are already high enough to produce rich gradient signal.
+
+What about smaller models? Can we use the same post-training stack (SFT → DPO → GRPO, tool use, etc) on a small model (`HuggingFaceTB/SmolLM2-135M` \cite{allal2025smollm2smolgoesbig}) to teach it school-grade math?
+
+### Ground Rules & Setup
+- **Strict split (`seed 0`):** Only the GSM8K **train** split was used for development (`6,469` train pool, `1,000` held-out dev, `4` few-shot). The official **`1,319`-question test set** was never used for training or checkpoint choice; finished models were scored on it after each round. The one exception is which final model we released (see Code and Models).
+- **Evaluation:** Greedy decoding, `256` max new tokens. Rounds 1–4 use strict `#### answer` extraction; Rounds 5–6 run the program and compare its result.
+
+---
+
+## 1. Round 1: Baseline Pipeline & Diagnosing the Bottleneck
+
+The base model can't be scored under strict `####` formatting yet, so we start simple: can a standard **SFT → DPO → GRPO** stack get a 135M model off the ground?
+
+- **Base SmolLM2-135M** scored **0.00%** on test with instructions alone because it never emits `####`.
+- **Plain SFT** (3 epochs, bs `16`, lr `1e-5`): teach it GSM8K's format and step-by-step style with prompt-masked loss. Reached **3.26%** on test (cluster; `3.11%` local) with `74.9%` format compliance.
+- **DPO** (local, `1,570` pairs from 8 samples/q, `β = 0.1`, lr `1e-6`): push correct samples above wrong ones. Raised format compliance to `91–94%`, but accuracy barely moved (`ep3`: `3.56%`; dev-selected `ep1`: `4.63%`).
+- **Short GRPO** (`150` steps, `16×8` locally): optimize exact-match correctness with group-normalized advantages. Stayed flat (`3.64%` from SFT, `3.34%` from DPO). Scaling plain GRPO to `300` steps × `32×8` finally lifted it to **5.31%**, though format compliance also jumped from `74.9%` to **`99.5%`**.
+
+### Can prompting alone save the untrained models?
+
+Before leaning on SFT, we checked both **SmolLM2-135M** (base) and **SmolLM2-135M-Instruct** on the official test set with greedy decoding (`256` tokens) across increasingly explicit prompts (*strict* = number after the last `####`; *loose* = last number in the output):
+
+| Model | Prompt | Strict | Loose | Writes `####` |
+| :--- | :--- | :---: | :---: | :---: |
+| **Base** | instruction | `0.00%` | `2.27%` | `0.0%` |
+| **Base** | explicit | `0.00%` | `2.43%` | `0.0%` |
+| **Base** | 4 examples | `1.21%` | `1.52%` | `69.4%` |
+| **Base** | explicit + 4 examples | **`1.52%`** | `1.90%` | `77.7%` |
+| **Instruct** | question only | `0.30%` | `2.65%` | `16.5%` |
+| **Instruct** | instruction | `0.08%` | `1.67%` | `6.0%` |
+| **Instruct** | explicit | `0.23%` | `1.36%` | `24.0%` |
+| **Instruct** | explicit + 4 examples | **`2.12%`** | `2.35%` | `98.3%` |
+
+Neither beats a trivial constant baseline: always answering `4` (the most common answer in the training pool) scores **`2.65%`** on test. Few-shot examples teach the `####` format (`69.4–98.3%`), not the math—and instructions alone don't even get the base model to emit `####`.
+
+For plain (and later tool) GRPO, the reward is sparse binary correctness on the extracted `####` answer:
+
+$$
+R(y, y^*) = \mathbf{1}[\hat{a}(y) = y^*]
+$$
+
+That plateau raises an obvious question: is the model failing to *plan* multi-step solutions, or is it just bad at arithmetic? Before spending more compute, we looked at where Plain SFT fails:
+
+Here are three verbatim wrong test outputs from **Plain SFT** illustrating the main failure modes:
+- **Arithmetic error (gold `694`):** `3*68 = $184` *(actually 204)*, `2*80 = $160`, `6*55 = $335` *(actually 330)*, `184+160+335 = $559` *(actually 679)*.
+- **Planning / misread (gold `3`):** `"The blue fiber is 2*2=4 bolts / The white fiber is 4/2=2 bolts / So the robe takes 4+2=6 bolts #### 6"` *(doubles instead of keeping 2)*.
+- **Looping / no `####` (gold `20`):** repeats `"In the evening, she gives her chickens 15 cups of feed because 15 / 3 = 5"` until hitting the 256-token cap.
+
+<Figure number="2" caption="Left: Failure taxonomy of Plain SFT on the 1,000-question dev split. Right: In-context arithmetic probe accuracy (72.0% overall) broken down by operand digit count and operator.">
+  <SmolErrorTaxonomy />
+</Figure>
+
+**39.2%** of dev questions failed with an arithmetic error—only **58.1%** of the `3,519` generated equations were valid. Even in an isolated in-context arithmetic probe, accuracy dropped from `82.3%` (1-digit) to `62.1%` (3-digit) and `61.0%` (4+ digit), and subtraction (`60%`) and addition (`67%`) lagged multiplication (`82%`).
+
+### Testing Three Fixes for Arithmetic
+
+Since arithmetic errors dominated, we tried three fixes in parallel:
+
+1. **Calculator tool (big win):** Offload calculation to Python during decoding. The model writes `<<48/2=`, and the loop injects `24>>` (loss-masked). **Tool SFT** alone jumped **+2.0 pts** to **5.23%**. Stacking GRPO (`32×8`, 300 steps; best dev checkpoint at step `150`) pushed **Tool GRPO** to **7.28%** (`95.9%` format).
+2. **Arithmetic curriculum drills (no test gain):** Pre-train 2 epochs on `30,335` synthetic + pool arithmetic drills before GSM8K SFT. It looked better on dev (`5.3%`), but didn't hold up on test (**3.49%** vs. `3.26%`, within noise).
+3. **Process reward shaping (reward gaming):** Give denser signal by rewarding valid intermediate equations (`a op b = c`). When a final `####` answer is present, we add `0.3` times the fraction of valid equations:
+
+$$
+\begin{aligned}
+R_{\text{proc}}(y, y^*) &= \mathbf{1}[\hat{a}(y) = y^*] \\
+&\quad + 0.3 \cdot \mathbf{1}[\hat{a}(y) \neq \text{None}] \cdot \frac{\text{\# valid equations}}{\text{total equations}}
+\end{aligned}
+$$
+
+Instead of solving harder problems, completions shrank from `108 → 48` tokens of trivial valid equations (`99.9%` format) while dev accuracy collapsed (`3.7% → 3.3% → 1.6% → 2.5%`).
+
+<Figure number="3" caption="Round 1 official GSM8K test accuracy (n = 1,319, greedy, strict ####) with Wilson 95% CIs.">
+  <SmolRoundBars
+    title="Round 1: Baseline & Arithmetic Fixes"
+    ariaLabel="Round 1 test accuracy bar chart from Base 0.00% and Plain SFT 3.26% up to Tool GRPO 7.28%."
+    maxPct={10}
+    ticks={[0, 2, 4, 6, 8, 10]}
+    refVal={3.26}
+    rows={[
+      { label: 'Tool GRPO (step 150)', acc: 7.28, lo: 6.00, hi: 8.81, note: '96/1319, calculator', tone: 'best' },
+      { label: 'Plain GRPO (step 300)', acc: 5.31, lo: 4.23, hi: 6.65, note: '70/1319, 99.5% fmt', tone: 'teal' },
+      { label: 'Tool SFT', acc: 5.23, lo: 4.15, hi: 6.57, note: '69/1319, calculator', tone: 'sky' },
+      { label: 'Arith Curriculum SFT', acc: 3.49, lo: 2.62, hi: 4.62, note: '46/1319, drills', tone: 'muted' },
+      { label: 'Plain SFT (baseline)', acc: 3.26, lo: 2.43, hi: 4.36, note: '43/1319', tone: 'ref' },
+      { label: 'Base SmolLM2-135M', acc: 0.00, lo: 0.00, hi: 0.29, note: '0/1319, no ####', tone: 'muted' },
+    ]}
+  />
+</Figure>
+
+On test question #11 (*3 donuts at 68, 2 mini cupcakes at 80, 6 mini cheesecakes at 55*; gold **`694`**), the side-by-side outputs make the difference between format, arithmetic drills, and the calculator tool obvious:
+
+| Model | Donuts (`3×68`) | Cupcakes (`2×80`) | Cheesecakes (`6×55`) | Total | Pred |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Plain SFT** | `$184` *(204)* | `$160` | `$335` *(330)* | `184+160+335 = $559` *(679)* | `559` ✗ |
+| **Plain GRPO** | `$184` *(204)* | `$160` *(dropped)* | `$350` *(330)* | `184+350 = $630` *(534)* | `630` ✗ |
+| **Arith Cur SFT** | `$194` *(204)* | `$160` | `$330` | `194+160+330 = $674` *(684)* | `674` ✗ |
+| **Tool GRPO** | `$204`<br /><span class="text-[11px] opacity-65 font-mono">&lt;&lt;3*68=204&gt;&gt;</span> | `$160`<br /><span class="text-[11px] opacity-65 font-mono">&lt;&lt;2*80=160&gt;&gt;</span> | `$330`<br /><span class="text-[11px] opacity-65 font-mono">&lt;&lt;6*55=330&gt;&gt;</span> | `204+160+330 = $694`<br /><span class="text-[11px] opacity-65 font-mono">&lt;&lt;204+160+330=694&gt;&gt;</span> | **`694`** ✓ |
+
+*Parentheses show the true value where the model miscalculated.*
+
+---
+
+## 2. Format Compliance vs. Real Reasoning
+
+Plain GRPO gained `+2.0 pts` while jumping to `99.5%` format compliance. How much of that early gain is just better formatting instead of better math? Plotting `####` compliance against test accuracy separates the two:
+
+<Figure number="4" caption="Strict #### format compliance vs. test accuracy. Dashed path tracks the main stack: Plain SFT → Tool SFT → Curriculum GRPO (R2) → Self-Gen SFT + Curriculum (R3).">
+  <SmolFormatScatter />
+</Figure>
+
+Plain GRPO (`99.5%` format, `5.31%` acc) captures most of its gain simply by eliminating truncation and looping (`329 → 133` mean characters). Once format compliance saturates in the `89–99.5%` band, **every remaining point from ~5.3% to 11.8%** has to come from actual multi-step problem solving—via the calculator tool, better training signal, and better data.
+
+---
+
+## 3. Round 2: Why Shaped Rewards Failed and Prompt Curriculum Took Off
+
+With Tool SFT (`5.23%`) and Tool GRPO (`7.28%`) in place, the next bottleneck was **sparse signal**. Most rollouts on a 135M model fail, leaving GRPO with almost no gradient. Before changing rewards or data, we checked how often the model actually solves each training question in `8` tries:
+
+<Figure number="5" caption="Solve-count histogram (k = 1..8 out of 8 samples) on the 6,469-question GSM8K train pool. Questions with 0/8 are omitted for scale: 5,557 (85.9%) for Tool SFT and 4,914 (76.0%) for Tool GRPO. The shaded band marks the 912-question curriculum pool built from Tool SFT.">
+  <SmolSolveHistogram />
+</Figure>
+
+That histogram led to three Round 2 experiments:
+
+1. **Milestone-reward GRPO (negative):** Avoid trivial-equation gaming by rewarding only intermediate values $M^*$ from the reference solution's `<<expr=value>>` steps (excluding the final answer). If a final `####` answer is present, each valid match earns equal credit:
+
+   $$
+   \begin{aligned}
+   R_{\text{ms}}(y, y^*) &= \mathbf{1}[\hat{a}(y) = y^*] \\
+   &\quad + 0.3 \cdot \mathbf{1}[\hat{a}(y) \neq \text{None}] \cdot \frac{|\{m \in M^* : m \text{ from a valid equation}\}|}{|M^*|}
+   \end{aligned}
+   $$
+
+   It gamed anyway: the policy learned to hit an easy early gold quantity (like `2*12=24`) and guess the final answer. Training reward rose (`0.07 → 0.15`) while dev collapsed from `6.8% → 3.6%`. The early best-dev checkpoint (`step_100`) scored **6.82%** on test—no better than plain Tool GRPO.
+
+2. **Self-Gen SFT v1 (expert iteration, strong, no RL):** Distill the RL policy's own valid successes back into a fresh SFT model from base. Sampling `8` completions per train question from Tool GRPO yielded `2,103` additional correct, arithmetically valid solutions. Training a **plain SFT from the base model** on gold + those `2,103` samples (`23` min) reached **7.58%** on test—matching Tool GRPO (`7.28%`) with zero RL optimization.
+
+3. **Prompt-curriculum GRPO (biggest single jump):** Concentrate GRPO rollouts on questions where the policy actually gets mixed pass/fail signal. Because **85.9% of training questions were 0/8** under Tool SFT, standard GRPO wasted most of its rollout budget on all-zero groups with zero advantage. Restricting training to the **912 questions with 1..6/8 correct** raised the active-group rate from `~22%` to **`~50–80%`**, and with `16 prompts × 16 samples` jumped **Tool SFT from 5.23% to 10.24%** (**3.1× Plain SFT**).
+
+<Figure number="6" caption="Round 2 test accuracy (n = 1,319, greedy) with Wilson 95% CIs, compared against Round 1's best (Tool GRPO, dashed line).">
+  <SmolRoundBars
+    title="Round 2: Rewards, Self-Gen SFT & Prompt Curriculum"
+    ariaLabel="Round 2 test accuracy bar chart showing Curriculum GRPO at 10.24%, Self-Gen SFT v1 at 7.58%, and Milestone GRPO at 6.82% vs Tool GRPO 7.28%."
+    maxPct={14}
+    ticks={[0, 2, 4, 6, 8, 10, 12, 14]}
+    refVal={7.28}
+    rows={[
+      { label: 'Curriculum GRPO (R2)', acc: 10.24, lo: 8.72, hi: 11.99, note: '135/1319, 1..6/8 pool', tone: 'best' },
+      { label: 'Self-Gen SFT v1', acc: 7.58, lo: 6.28, hi: 9.14, note: '100/1319, no RL', tone: 'violet' },
+      { label: 'Tool GRPO (R1 ref)', acc: 7.28, lo: 6.00, hi: 8.81, note: '96/1319, R1 best', tone: 'ref' },
+      { label: 'Milestone GRPO', acc: 6.82, lo: 5.58, hi: 8.31, note: '90/1319, gamed', tone: 'amber' },
+    ]}
+  />
+</Figure>
+
+Real dev outputs from both shaped-reward runs show how the policy exploits partial credit instead of solving the problem:
+
+| Shaped Run (step) | Question (gold) | Verbatim output | Why it scores |
+| :--- | :--- | :--- | :--- |
+| **Process** (step `200`, dev `2.5%`, fmt `99.9%`) | *Tom's sides* (`48`) | `There are 6*2 = 12 sides. #### 12` | 100% valid equations (1/1) + `####` = `+0.3` |
+| **Process** (step `200`) | *Bruno's pens* (`30`) | `Two and one-half is 2+1=3. So, Bruno will have 2*3=6 pens. #### 6` | Both equations are arithmetically true → `+0.3` |
+| **Milestone** (step `250`, dev `3.9%`) | *Bruno's pens* (`30`) | `...which are equal to 2*12=<<2*12=24>>24 pens. He will have 2+1=<<2+1=3>>3 pens. #### 3` | Hits easy gold milestone `24`, then quits |
+| **Milestone** (step `300`, dev `4.2%`) | *Tom's sides* (`48`) | `Tom brought 4*6=<<4*6=24>>24 sides. Tim brought 6*2=<<6*2=12>>12 sides. There are 4+6=<<4+6=10>>10 sides. #### 10` | Collects `24` (and `12`), then outputs `4+6=10` |
+
+---
+
+## 4. Round 3: Reproducibility, Stacking, and Saturation
+
+Hitting **`10.24%`** in Round 2 raised an immediate sanity check: did the curriculum recipe genuinely work, or did we just get lucky on a single seed? Round 3 checks that first, then asks three follow-ups: does a stronger sampler produce a better SFT dataset, does iterating the curriculum keep climbing, and do expert iteration and curriculum GRPO stack?
+
+<Figure number="7" caption="Dev accuracy (n = 1,000) across GRPO training steps. Both shaped rewards (process and milestone) collapse after step 50–100, while curriculum runs keep climbing or stabilize around 9.5–12.2%.">
+  <SmolDevCurves />
+</Figure>
+
+Using `1..7/8` pools and the same `16×16`, lr `3e-6`, `300`-step GRPO recipe:
+
+- **Seed reproduction (`seed 1`):** Check that Round 2's curriculum jump wasn't a lucky seed. Re-running the exact recipe with `--seed 1` hit **10.08%** vs. **10.24%**—a clean reproduction.
+- **Better sampler (`Self-Gen SFT v2`):** Test whether sampling from a stronger model builds a better SFT dataset. Drawing up to `3` correct solutions per question from the curriculum model (`27.1%` train solve rate) and training SFT from base lifted self-generated SFT from **7.58% → 10.31%** (`92.5%` format).
+- **Iterated Curriculum:** Check if rebuilding the curriculum pool and continuing GRPO keeps climbing. Continuing from Round 2's Curriculum GRPO checkpoint on a fresh `1,659`-question pool plateaued quickly on dev (`~9.8%` from step `100` onward) and ended at **10.99%** (`+0.75 pts`, within error bars).
+- **Stacking both (`Self-Gen SFT + Curriculum`):** Combine the two Round 2 winners by running curriculum GRPO on top of `Self-Gen SFT v1`. Starting from `Self-Gen SFT v1` (`7.58%`) with its own `1,389`-question pool hit our best strict-`####` score: **11.83%** (`156/1,319`, `98.9%` format)—**3.6× Plain SFT**.
+
+<Figure number="8" caption="Round 3 test accuracy (n = 1,319, greedy) with Wilson 95% CIs, compared against Round 2's best (Curriculum GRPO, dashed line).">
+  <SmolRoundBars
+    title="Round 3: Reproducibility & Stacking"
+    ariaLabel="Round 3 test accuracy bar chart showing Self-Gen SFT + Curriculum at 11.83%, Iterated Curriculum at 10.99%, Self-Gen SFT v2 at 10.31%, and Curriculum seed 1 at 10.08%."
+    maxPct={15}
+    ticks={[0, 3, 6, 9, 12, 15]}
+    refVal={10.24}
+    rows={[
+      { label: 'Self-Gen + Cur.', acc: 11.83, lo: 10.19, hi: 13.68, note: '156/1319, R3 best', tone: 'best' },
+      { label: 'Iterated Curriculum', acc: 10.99, lo: 9.42, hi: 12.80, note: '145/1319', tone: 'accent' },
+      { label: 'Self-Gen SFT v2', acc: 10.31, lo: 8.79, hi: 12.07, note: '136/1319, no RL', tone: 'violet' },
+      { label: 'Curriculum GRPO (R2 ref)', acc: 10.24, lo: 8.72, hi: 11.99, note: '135/1319, R2 best', tone: 'ref' },
+      { label: 'Curriculum seed 1', acc: 10.08, lo: 8.57, hi: 11.83, note: '133/1319, repro', tone: 'teal' },
+    ]}
+  />
+</Figure>
+
+---
+
+## 5. Round 4: Wider Sampling, Gated Rewards, and the ~12% Plateau
+
+Round 3 peaked at **11.83%** (`Self-Gen SFT + Curriculum`). Was that a data/reward ceiling, or a 135M-parameter ceiling? Round 4 pushed harder on three fronts:
+
+1. **Wider, hinted sampling:** Sample `16` solutions per question from *both* `Self-Gen SFT + Curriculum` and `Iterated Curriculum` (`32` total), jumping the train-pool union hit rate from `27.1%` (one model, `8` samples) to **`41.4%`**. For never-solved questions, draw `16` *hinted* samples seeded with the first reference step (`~23.6%` solved). Keep gold + up to `4` solutions per question with *distinct calculations* whose final answer follows from the steps (`6,469` gold + `4,017` sampled; `1,038` lucky guesses dropped).
+
+2. **Gated reward ablation:** Close the "compute one easy number, then guess" loophole by requiring the final answer to follow backward along valid, non-identity equations. Let $C(y)$ be the traced derivation chain (excluding trivial identities like `x * 1 = x`) reaching the final `####` answer; partial credit only goes to reference milestones $m_i \in M^*$ on $C(y)$, weighted linearly toward later steps ($i$):
+
+   $$
+   \begin{aligned}
+   R_{\text{gated}}(y, y^*) &= 0 \quad \text{if } C(y) = \varnothing \\[4pt]
+   R_{\text{gated}}(y, y^*) &= \mathbf{1}[\hat{a}(y) = y^*] \\
+   &\quad + 0.3 \cdot \frac{\sum_{i=1}^{|M^*|} i \cdot \mathbf{1}[m_i \in C(y)]}{\tfrac{1}{2}|M^*|(|M^*|+1)} \\
+   &\qquad \text{otherwise}
+   \end{aligned}
+   $$
+
+   Every round runs two identical GRPO arms from the same checkpoint and pool: **correctness-only** (`corr`) vs. **gated** (`gated`).
+
+3. **Two more loop iterations:** `Hinted SFT A → GRPO A (corr / gated)` (pool `1,717` q), then sample `16/q` from the better dev arm (`GRPO A (gated)`) into `Hinted SFT B → GRPO B (corr / gated)`.
+
+<Figure number="9" caption="How Round 4 extends Round 3: pooling two samplers (Round 3 best and Iterated Curriculum) plus first-step hinted samples for unsolved questions, then running paired correctness-only vs. gated GRPO arms across two loop iterations (A and B).">
+  <SmolRound4Flow />
+</Figure>
+
+As Figure 7 shows, the gated reward **stopped collapsing** (dev reached **`12.2%`** on `GRPO A (gated)` and **`11.9%`** on `GRPO B (corr)`). On the held-out test set, however, all gains stalled around **`11–12%`**:
+
+- **Hinted SFT A / B:** Dev climbed to `9.8%` and `10.9%` (above `Self-Gen SFT v2`'s `8.9%`), yet test slipped to **9.33%** and **9.55%**—below `Self-Gen SFT v2` (`10.31%`). More diverse self-generated SFT data did not improve generalization.
+- **GRPO A (corr / gated):** **10.99%** vs. **11.68%** (both within noise of Round 3's `11.83%`).
+- **GRPO B (corr / gated):** **11.68%** vs. **9.93%**—the gated reward gave no consistent edge (one arm slightly up, one down), and among correct test answers, the share whose steps actually imply the answer was not higher with gating (`A`: `91.6%` vs `92.4%`, `B`: `90.8%` vs `92.2%`).
+
+<Figure number="10" caption="Round 4 test accuracy (n = 1,319, greedy) with Wilson 95% CIs, compared against Round 3's best (Self-Gen SFT + Curriculum, dashed line).">
+  <SmolRoundBars
+    title="Round 4: Hinted Sampling & Gated Rewards"
+    ariaLabel="Round 4 test accuracy bar chart showing all six checkpoints clustering between 9.33% and 11.68% against Round 3 best 11.83%."
+    maxPct={15}
+    ticks={[0, 3, 6, 9, 12, 15]}
+    refVal={11.83}
+    rows={[
+      { label: 'Self-Gen + Cur. (R3)', acc: 11.83, lo: 10.19, hi: 13.68, note: '156/1319, R3 best', tone: 'ref' },
+      { label: 'GRPO A (gated)', acc: 11.68, lo: 10.05, hi: 13.52, note: '154/1319', tone: 'best' },
+      { label: 'GRPO B (corr)', acc: 11.68, lo: 10.05, hi: 13.52, note: '154/1319', tone: 'best' },
+      { label: 'GRPO A (corr)', acc: 10.99, lo: 9.42, hi: 12.80, note: '145/1319', tone: 'accent' },
+      { label: 'GRPO B (gated)', acc: 9.93, lo: 8.43, hi: 11.66, note: '131/1319', tone: 'amber' },
+      { label: 'Hinted SFT B', acc: 9.55, lo: 8.08, hi: 11.26, note: '126/1319, iter 2 SFT', tone: 'violet' },
+      { label: 'Hinted SFT A', acc: 9.33, lo: 7.87, hi: 11.01, note: '123/1319, iter 1 SFT', tone: 'violet' },
+    ]}
+  />
+</Figure>
+---
+
+## 6. Round 5: TinyGSM Synthetic Programs & Breaking the Ceiling
+
+Round 4 stayed stuck at `10–12%` on the same `6,469` GSM8K questions. At that point, **data scale and format** looked like the real bottleneck. TinyGSM \cite{liu2023tinygsm} showed a `125M` model hitting `63.1%` (`68.9%` with a verifier) on `12.3M` synthetic problems paired with Python programs. So we switched to flat Python ending in `result = ...` (run safely by `pycode.py`, never `exec`), built **`9,739,823` distinct runnable problems** from `11,846,109` TinyGSM rows (dropping non-runnable scripts, negative results, short/no-number rows, too-long rows, and `361,168` rows sharing a word 8-gram with dev/test), and rewrote our training and sampling code for speed on a single RTX 2080 Ti:
+
+- **SFT throughput:** `52` → `119` (chunked) → **`~215` ex/s** with per-layer `torch.compile`.
+- **Sampling throughput (`engine.py`):** `849` tok/s (original `generate`, `16×16`) → `2,332` tok/s → **`~11,500` tok/s with recorded CUDA graphs** (`32×16`, greedy identical on `300/300` dev questions), making GRPO run `64` questions × `16` samples at `~10–12 s/step`.
+- **Reward (`fast_grpo.py`):** Pure binary execution correctness with no shaping—the program's `result` must match the reference answer when run by `pycode.py`:
+
+$$
+R_{\text{code}}(y, y^*) = \mathbf{1}[\text{exec}_{\text{safe}}(y) = y^*]
+$$
+
+<Figure number="11" caption="Left: Official GSM8K test accuracy (n = 1,319) comparing greedy decoding, majority voting over 16 samples (T = 0.7), and the oracle Solved-in-32 ceiling. Right: Dev accuracy (n = 1,000, greedy) over GRPO training steps starting from TinyGSM SFT (1M, 3e-4) (46.9%) and TinyGSM SFT (9.7M) (70.0%). Note that dev reads high due to TinyGSM overlap with GSM8K train.">
+  <SmolRound6Chart />
+</Figure>
+
+The outcome reshaped every conclusion from Rounds 1–4:
+
+- **Synthetic data broke the plateau:** Going from `6,469` GSM8K traces to `1M` TinyGSM Python programs jumped test accuracy to **42.7%**, and training on all `9.74M` examples pushed SFT to **61.3%**.
+- **Higher SFT learning rate helped:** At `1M` examples, `lr 3e-4` beat `1e-4` clearly on dev and matched the `2M`-example `1e-4` run on test.
+- **GRPO took off from a stronger start:** On top of the `1M` SFT model, GRPO added **`+6` to `+9` pts**. From the `9.7M` SFT model, it reached **`69.9%` greedy** (**`+8.6` pts**)—past TinyGSM's `68.9%` verifier result with a single greedy `135M` model (the `1e-5` and `3e-5` runs tie statistically).
+- **GRPO trades diversity for greedy accuracy:** `Solved in 32` fell from **`90.4% → 82.8%`**, shrinking the gap between greedy and 32-vote majority voting to **`1.8` pts** for `3e-5` (`71.72%` vs. `69.90%`) and **`3.8` pts** for `1e-5` (`72.40%` vs. `68.61%`). Averaging the two `9.7M` GRPO runs on dev just tied both parents, and extrapolating past them made scores worse.
+
+*(Full breakdown across all learning rates and voting counts is in Table 8b.)*
+
+### Expected output format & safe parsing (`pycode.py`)
+
+Instead of prose + `<<expr=val>>` + `#### answer`, the model outputs a flat Python script ending in `result = ...`:
+
+```text
+# Rounds 1–4 (prose + calculator + ####)        # Round 5 (flat Python program)
+Janet sells 16-3-4 = <<16-3-4=9>>9 eggs.          eggs = 16 - 3 - 4
+She makes 9*2 = $<<9*2=18>>18 per day.            result = eggs * 2
+#### 18
+```
+
+`pycode.py` never calls Python's `exec`. It parses the output with `ast`, walks the syntax tree itself (supporting only numbers, lists, `if`/`for`/`while`, basic arithmetic, and a whitelist of math helpers like `int`, `round`, `min`, `max`, `sum`, `sqrt`), blocks imports, strings, files and any attribute other than `math.` functions, and enforces strict bounds (`MAX_OPS = 5000`, `MAX_ABS = 1e15`, `MAX_LIST = 1000`). The final value of `result` is compared directly against the gold answer.
+
+**Note:** TinyGSM was seeded from GSM8K **train**, which contains our held-out dev split. Even after stripping exact word 8-gram overlaps, rewordings remain—so dev reads **`+1.3` to `+8.7` pts above test** (`70.0%` vs. `61.33%` on `TinyGSM SFT (9.7M)`). Treat **test** as the real score.
+
+---
+
+## 7. Round 6: More GRPO Questions & Transfer to Other Math Sets
+
+With `9.7M + GRPO (3e-5)` reaching ~90% on its `6,469` GSM8K training questions but ~74% on dev, we tried a broader RL pool: draw `120,000` TinyGSM questions, sample `8` answers each from `TinyGSM SFT (9.7M)` (`T = 1.0`), and keep the **`37,375`** with `1–6` right (dropping questions where 4+ samples agree on a different answer, to filter noisy GPT-3.5 labels). We then ran `9.7M + Mixed GRPO (1e-5)` and `(3e-5)` for `1,500` steps (`64` q × `16` samples, 25% GSM8K + 75% TinyGSM per step).
+
+On **GSM8K test**, the extra questions were a tie (`69.37%` and `69.67%` vs. `69.67%` for `9.7M + GRPO (3e-5)` on the same GPU; `69.90%` cluster), even though dev climbed to `76.8%`. To check whether the models actually learned math rather than GSM8K habits, we evaluated them greedy (`256` tokens) on **SVAMP** (`1,000` questions) and **ASDiv** (`2,084` single-number questions):
+
+| Model | GSM8K test | SVAMP | ASDiv |
+| :--- | :---: | :---: | :---: |
+| Base SmolLM2-135M (untrained, 4-shot) | `1.52%` | `1.80%` | `6.19%` |
+| SmolLM2-135M-Instruct (untrained, 4-shot) | `2.12%` | `4.60%` | `7.15%` |
+| TinyGSM SFT (1M, 3e-4) | `42.68%` | `61.10%` | `68.33%` |
+| TinyGSM SFT (2M, 1e-4) | `43.29%` | `61.90%` | `68.52%` |
+| 1M + GRPO (3e-6) | `48.82%` | `64.40%` | `70.01%` |
+| 1M + GRPO (1e-5) | `51.10%` | `63.70%` | `71.50%` |
+| TinyGSM SFT (9.7M) | `61.71%` | `77.10%` | `78.89%` |
+| 9.7M + GRPO (1e-5) | `68.61%` | `78.20%` | `78.41%` |
+| 9.7M + GRPO (3e-5) | `69.67%`‡ | `77.00%` | `78.74%` |
+| 9.7M + Mixed GRPO (1e-5) | `69.37%` | `81.40%` | `79.85%` |
+| **9.7M + Mixed GRPO (3e-5)** | **`69.67%`** | **`82.00%`** | **`80.13%`** |
+
+*Note:* ‡Laptop GPU run where both models were scored together (cluster peak for `9.7M + GRPO (3e-5)` is **`69.90%`**). The GSM8K values for the untrained models, `61.71%` and the `69.x` scores come from the laptop GPU; `42.68%`, `43.29%`, `48.82%`, `51.10%`, and `68.61%` are cluster results.
+
+**Why mixing TinyGSM into GRPO helped on transfer:** GSM8K-only GRPO learned a subtle habit—*use every number in the question*. Against **`TinyGSM SFT (9.7M)`**, accuracy on **1-step SVAMP questions with an extra distractor number** (`435` q) dropped from `63.0% → 57.0%` under `9.7M + GRPO (3e-5)` (`53` of its `69` lost 1-step questions had longer programs). Mixing in TinyGSM fixed that side effect, raising distractor accuracy to **`66.7%`** and lifting **`9.7M + Mixed GRPO (3e-5)`** ahead on both transfer sets while keeping the multi-step gains:
+
+<div class="overflow-x-auto my-5">
+<table class="w-full text-sm border-collapse">
+  <thead>
+    <tr style="border-bottom:1px solid var(--border-color); text-align:center;">
+      <th rowspan="2" class="py-1.5 pr-3 font-medium text-left" style="border-bottom:2px solid var(--border-color);">Model</th>
+      <th colspan="3" class="py-1.5 px-2 font-medium" style="border-left:1px solid var(--border-color);">GSM8K</th>
+      <th colspan="2" class="py-1.5 px-2 font-medium" style="border-left:1px solid var(--border-color);">SVAMP</th>
+      <th colspan="3" class="py-1.5 px-2 font-medium" style="border-left:1px solid var(--border-color);">ASDiv</th>
+    </tr>
+    <tr style="border-bottom:2px solid var(--border-color); text-align:center;" class="text-xs font-mono">
+      <th class="py-1 px-2 font-normal" style="border-left:1px solid var(--border-color);">1–2</th>
+      <th class="py-1 px-2 font-normal">3–4</th>
+      <th class="py-1 px-2 font-normal">5+</th>
+      <th class="py-1 px-2 font-normal" style="border-left:1px solid var(--border-color);">1</th>
+      <th class="py-1 px-2 font-normal">2</th>
+      <th class="py-1 px-2 font-normal" style="border-left:1px solid var(--border-color);">1</th>
+      <th class="py-1 px-2 font-normal">2</th>
+      <th class="py-1 px-2 font-normal">3+</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr class="text-xs italic" style="color:var(--text-muted); border-bottom:1px solid var(--border-color);">
+      <td class="py-1 pr-3">Questions</td>
+      <td class="px-2 text-center" style="border-left:1px solid var(--border-color);">422</td>
+      <td class="px-2 text-center">654</td>
+      <td class="px-2 text-center">225</td>
+      <td class="px-2 text-center" style="border-left:1px solid var(--border-color);">762</td>
+      <td class="px-2 text-center">237</td>
+      <td class="px-2 text-center" style="border-left:1px solid var(--border-color);">1263</td>
+      <td class="px-2 text-center">461</td>
+      <td class="px-2 text-center">133</td>
+    </tr>
+    <tr>
+      <td class="py-1.5 pr-3">TinyGSM SFT (9.7M)</td>
+      <td class="px-2 text-center font-mono" style="border-left:1px solid var(--border-color);">72.3%</td>
+      <td class="px-2 text-center font-mono">63.1%</td>
+      <td class="px-2 text-center font-mono">38.7%</td>
+      <td class="px-2 text-center font-mono" style="border-left:1px solid var(--border-color);">76.9%</td>
+      <td class="px-2 text-center font-mono">78.1%</td>
+      <td class="px-2 text-center font-mono" style="border-left:1px solid var(--border-color);">88.1%</td>
+      <td class="px-2 text-center font-mono">82.0%</td>
+      <td class="px-2 text-center font-mono">66.2%</td>
+    </tr>
+    <tr>
+      <td class="py-1.5 pr-3">9.7M + GRPO (3e-5)</td>
+      <td class="px-2 text-center font-mono" style="border-left:1px solid var(--border-color);">77.5%</td>
+      <td class="px-2 text-center font-mono font-semibold">70.9%</td>
+      <td class="px-2 text-center font-mono font-semibold">52.0%</td>
+      <td class="px-2 text-center font-mono" style="border-left:1px solid var(--border-color);">73.6%</td>
+      <td class="px-2 text-center font-mono">87.8%</td>
+      <td class="px-2 text-center font-mono" style="border-left:1px solid var(--border-color);">87.2%</td>
+      <td class="px-2 text-center font-mono">84.6%</td>
+      <td class="px-2 text-center font-mono font-semibold">68.4%</td>
+    </tr>
+    <tr style="font-weight:600;">
+      <td class="py-1.5 pr-3">9.7M + Mixed GRPO (3e-5)</td>
+      <td class="px-2 text-center font-mono" style="border-left:1px solid var(--border-color);">79.9%</td>
+      <td class="px-2 text-center font-mono font-normal">70.0%</td>
+      <td class="px-2 text-center font-mono font-normal">49.8%</td>
+      <td class="px-2 text-center font-mono" style="border-left:1px solid var(--border-color);">79.4%</td>
+      <td class="px-2 text-center font-mono">90.3%</td>
+      <td class="px-2 text-center font-mono" style="border-left:1px solid var(--border-color);">89.0%</td>
+      <td class="px-2 text-center font-mono">85.5%</td>
+      <td class="px-2 text-center font-mono font-normal">66.9%</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+
+**Note:** TinyGSM was cleaned against GSM8K dev/test, not SVAMP/ASDiv. The full overlap check found `10` near-copies in SVAMP and `48` in ASDiv (`4` of them exact); without them, `9.7M + Mixed GRPO (3e-5)` still scores **`81.8%` / `79.8%`**. `9.7M + Mixed GRPO` also ran `1,500` steps instead of `1,000`, and it was picked as the best model partly on these test sets, so its lead may be slightly flattered.
+
+---
+
+## 8. Full Test-Set Summary
+
+### 8a. Rounds 1–4 — GSM8K `####` Worked Solutions
+
+<div class="overflow-x-auto my-5">
+<table class="w-full text-sm border-collapse">
+  <thead>
+    <tr style="border-bottom:2px solid var(--border-color); text-align:left;">
+      <th class="py-2 pr-3 font-medium">Model</th>
+      <th class="py-2 px-2 font-medium text-right">Test Acc</th>
+      <th class="py-2 px-2 font-medium text-center">95% Wilson CI</th>
+      <th class="py-2 px-2 font-medium text-center">Vote 8 / 16 / 32</th>
+      <th class="py-2 px-2 font-medium text-center">Solved in 32</th>
+      <th class="py-2 px-2 font-medium text-center">Format</th>
+      <th class="py-2 pl-2 font-medium text-right">Paired McNemar</th>
+    </tr>
+  </thead>
+  <tbody style="background:var(--bg-surface);">
+    <tr style="border-top:1px solid var(--border-color); border-bottom:1px solid var(--border-color);">
+      <td colspan="7" class="py-1.5 px-2 text-xs uppercase tracking-wider font-semibold" style="color:var(--text-muted);">Round 1 — Baseline &amp; Arithmetic Fixes</td>
+    </tr>
+    <tr><td class="py-1.5 pr-3 pl-2">Base SmolLM2-135M</td><td class="px-2 text-right font-mono">0.00%</td><td class="px-2 text-center font-mono">[0.0, 0.3]</td><td class="px-2 text-center font-mono text-xs">0.00 / 0.00 / 0.00</td><td class="px-2 text-center font-mono">0.00%</td><td class="px-2 text-center">0.0%</td><td class="pl-2 text-right font-mono text-xs">0 / 43 (vs. SFT)</td></tr>
+    <tr><td class="py-1.5 pr-3 pl-2">Plain SFT (baseline)</td><td class="px-2 text-right font-mono">3.26%</td><td class="px-2 text-center font-mono">[2.4, 4.4]</td><td class="px-2 text-center font-mono text-xs">4.25 / 4.78 / 6.75</td><td class="px-2 text-center font-mono">38.44%</td><td class="px-2 text-center">74.9%</td><td class="pl-2 text-right">—</td></tr>
+    <tr><td class="py-1.5 pr-3 pl-2">Arithmetic Curriculum SFT</td><td class="px-2 text-right font-mono">3.49%</td><td class="px-2 text-center font-mono">[2.6, 4.6]</td><td class="px-2 text-center font-mono text-xs">3.64 / 5.46 / 6.07</td><td class="px-2 text-center font-mono">40.49%</td><td class="px-2 text-center">74.5%</td><td class="pl-2 text-right font-mono text-xs">32 / 29 (p = 0.80 vs. SFT)</td></tr>
+    <tr><td class="py-1.5 pr-3 pl-2">Tool SFT</td><td class="px-2 text-right font-mono">5.23%</td><td class="px-2 text-center font-mono">[4.2, 6.6]</td><td class="px-2 text-center font-mono text-xs">6.75 / 8.72 / 9.63</td><td class="px-2 text-center font-mono">41.93%</td><td class="px-2 text-center">75.9%</td><td class="pl-2 text-right font-mono text-xs">52 / 26 (p = 0.004 vs. SFT)</td></tr>
+    <tr><td class="py-1.5 pr-3 pl-2">Plain GRPO (300 steps)</td><td class="px-2 text-right font-mono">5.31%</td><td class="px-2 text-center font-mono">[4.2, 6.7]</td><td class="px-2 text-center font-mono text-xs">5.53 / 5.91 / 6.67</td><td class="px-2 text-center font-mono">38.44%</td><td class="px-2 text-center">99.5%</td><td class="pl-2 text-right font-mono text-xs">56 / 29 (p = 0.005 vs. SFT)</td></tr>
+    <tr style="font-weight:600;"><td class="py-1.5 pr-3 pl-2">Tool GRPO (step 150)</td><td class="px-2 text-right font-mono">7.28%</td><td class="px-2 text-center font-mono">[6.0, 8.8]</td><td class="px-2 text-center font-mono text-xs">8.95 / 9.93 / 11.45</td><td class="px-2 text-center font-mono">46.47%</td><td class="px-2 text-center">95.9%</td><td class="pl-2 text-right font-mono text-xs">81 / 28 (p &lt; 0.001 vs. SFT)</td></tr>
+  </tbody>
+  <tbody>
+    <tr style="border-top:1.5px solid var(--border-color); border-bottom:1px solid var(--border-color);">
+      <td colspan="7" class="py-1.5 px-2 text-xs uppercase tracking-wider font-semibold" style="color:var(--text-muted);">Round 2 — Rewards, Self-Gen SFT &amp; Prompt Curriculum</td>
+    </tr>
+    <tr><td class="py-1.5 pr-3 pl-2">Milestone GRPO (step 100)</td><td class="px-2 text-right font-mono">6.82%</td><td class="px-2 text-center font-mono">[5.6, 8.3]</td><td class="px-2 text-center font-mono text-xs">8.11 / 9.78 / 9.93</td><td class="px-2 text-center font-mono">40.56%</td><td class="px-2 text-center">95.0%</td><td class="pl-2 text-right font-mono text-xs">70 / 23 (p &lt; 0.001 vs. SFT)</td></tr>
+    <tr><td class="py-1.5 pr-3 pl-2">Self-Gen SFT v1</td><td class="px-2 text-right font-mono">7.58%</td><td class="px-2 text-center font-mono">[6.3, 9.1]</td><td class="px-2 text-center font-mono text-xs">9.63 / 10.84 / 13.27</td><td class="px-2 text-center font-mono">47.23%</td><td class="px-2 text-center">89.8%</td><td class="pl-2 text-right font-mono text-xs">78 / 21 (p &lt; 0.001 vs. SFT)</td></tr>
+    <tr style="font-weight:600;"><td class="py-1.5 pr-3 pl-2">Curriculum GRPO</td><td class="px-2 text-right font-mono">10.24%</td><td class="px-2 text-center font-mono">[8.7, 12.0]</td><td class="px-2 text-center font-mono text-xs">11.83 / 12.28 / 12.28</td><td class="px-2 text-center font-mono">36.69%</td><td class="px-2 text-center">98.9%</td><td class="pl-2 text-right font-mono text-xs">118 / 26 (p &lt; 0.001 vs. SFT)</td></tr>
+  </tbody>
+  <tbody style="background:var(--bg-surface);">
+    <tr style="border-top:1.5px solid var(--border-color); border-bottom:1px solid var(--border-color);">
+      <td colspan="7" class="py-1.5 px-2 text-xs uppercase tracking-wider font-semibold" style="color:var(--text-muted);">Round 3 — Reproducibility &amp; Stacking</td>
+    </tr>
+    <tr><td class="py-1.5 pr-3 pl-2">Curriculum GRPO (seed 1)</td><td class="px-2 text-right font-mono">10.08%</td><td class="px-2 text-center font-mono">[8.6, 11.8]</td><td class="px-2 text-center font-mono text-xs">11.52 / 11.75 / 11.52</td><td class="px-2 text-center font-mono">35.63%</td><td class="px-2 text-center">98.9%</td><td class="pl-2 text-right font-mono text-xs">116 / 26 (p &lt; 0.001 vs. SFT)</td></tr>
+    <tr><td class="py-1.5 pr-3 pl-2">Self-Gen SFT v2</td><td class="px-2 text-right font-mono">10.31%</td><td class="px-2 text-center font-mono">[8.8, 12.1]</td><td class="px-2 text-center font-mono text-xs">11.30 / 13.19 / 13.42</td><td class="px-2 text-center font-mono">47.01%</td><td class="px-2 text-center">92.5%</td><td class="pl-2 text-right font-mono text-xs">115 / 22 (p &lt; 0.001 vs. SFT)</td></tr>
+    <tr><td class="py-1.5 pr-3 pl-2">Iterated Curriculum</td><td class="px-2 text-right font-mono">10.99%</td><td class="px-2 text-center font-mono">[9.4, 12.8]</td><td class="px-2 text-center font-mono text-xs">12.05 / 12.43 / 11.75</td><td class="px-2 text-center font-mono">29.95%</td><td class="px-2 text-center">99.2%</td><td class="pl-2 text-right font-mono text-xs">127 / 25 (p &lt; 0.001 vs. SFT)</td></tr>
+    <tr style="font-weight:600;"><td class="py-1.5 pr-3 pl-2">Self-Gen SFT + Curriculum</td><td class="px-2 text-right font-mono">11.83%</td><td class="px-2 text-center font-mono">[10.2, 13.7]</td><td class="px-2 text-center font-mono text-xs">13.34 / 13.04 / 13.27</td><td class="px-2 text-center font-mono">37.15%</td><td class="px-2 text-center">98.9%</td><td class="pl-2 text-right font-mono text-xs">139 / 26 (p &lt; 0.001 vs. SFT)</td></tr>
+  </tbody>
+  <tbody style="border-bottom:2px solid var(--border-color);">
+    <tr style="border-top:1.5px solid var(--border-color); border-bottom:1px solid var(--border-color);">
+      <td colspan="7" class="py-1.5 px-2 text-xs uppercase tracking-wider font-semibold" style="color:var(--text-muted);">Round 4 — Wider Hinted Sampling &amp; Gated Rewards (vs. Round 3 best)</td>
+    </tr>
+    <tr><td class="py-1.5 pr-3 pl-2">Hinted SFT A</td><td class="px-2 text-right font-mono">9.33%</td><td class="px-2 text-center font-mono">[7.9, 11.0]</td><td class="px-2 text-center font-mono text-xs">13.12 / 13.72 / 14.71</td><td class="px-2 text-center font-mono">45.11%</td><td class="px-2 text-center">95.7%</td><td class="pl-2 text-right font-mono text-xs">38 / 71 (p = 0.002)</td></tr>
+    <tr><td class="py-1.5 pr-3 pl-2">GRPO A (corr)</td><td class="px-2 text-right font-mono">10.99%</td><td class="px-2 text-center font-mono">[9.4, 12.8]</td><td class="px-2 text-center font-mono text-xs">12.59 / 12.21 / 11.90</td><td class="px-2 text-center font-mono">31.84%</td><td class="px-2 text-center">99.3%</td><td class="pl-2 text-right font-mono text-xs">50 / 61 (p = 0.34)</td></tr>
+    <tr style="font-weight:600;"><td class="py-1.5 pr-3 pl-2">GRPO A (gated)</td><td class="px-2 text-right font-mono">11.68%</td><td class="px-2 text-center font-mono">[10.1, 13.5]</td><td class="px-2 text-center font-mono text-xs">13.04 / 13.04 / 13.04</td><td class="px-2 text-center font-mono">31.61%</td><td class="px-2 text-center">99.5%</td><td class="pl-2 text-right font-mono text-xs">53 / 55 (p = 0.92)</td></tr>
+    <tr><td class="py-1.5 pr-3 pl-2">Hinted SFT B</td><td class="px-2 text-right font-mono">9.55%</td><td class="px-2 text-center font-mono">[8.1, 11.3]</td><td class="px-2 text-center font-mono text-xs">12.89 / 13.80 / 14.48</td><td class="px-2 text-center font-mono">46.70%</td><td class="px-2 text-center">97.3%</td><td class="pl-2 text-right font-mono text-xs">43 / 73 (p = 0.007)</td></tr>
+    <tr style="font-weight:600;"><td class="py-1.5 pr-3 pl-2">GRPO B (corr)</td><td class="px-2 text-right font-mono">11.68%</td><td class="px-2 text-center font-mono">[10.1, 13.5]</td><td class="px-2 text-center font-mono text-xs">12.66 / 12.74 / 12.74</td><td class="px-2 text-center font-mono">30.86%</td><td class="px-2 text-center">99.5%</td><td class="pl-2 text-right font-mono text-xs">50 / 52 (p = 0.92)</td></tr>
+    <tr><td class="py-1.5 pr-3 pl-2">GRPO B (gated)</td><td class="px-2 text-right font-mono">9.93%</td><td class="px-2 text-center font-mono">[8.4, 11.7]</td><td class="px-2 text-center font-mono text-xs">12.36 / 12.43 / 12.66</td><td class="px-2 text-center font-mono">33.28%</td><td class="px-2 text-center">99.2%</td><td class="pl-2 text-right font-mono text-xs">35 / 60 (p = 0.013)</td></tr>
+  </tbody>
+</table>
+</div>
+
+### 8b. Rounds 5–6 — TinyGSM Python Programs
+
+<div class="overflow-x-auto my-5">
+<table class="w-full text-sm border-collapse">
+  <thead>
+    <tr style="border-bottom:2px solid var(--border-color); text-align:left;">
+      <th class="py-2 pr-3 font-medium">Model</th>
+      <th class="py-2 px-2 font-medium text-right">GSM8K</th>
+      <th class="py-2 px-2 font-medium text-center">95% CI</th>
+      <th class="py-2 px-2 font-medium text-center">Vote 8 / 16 / 32</th>
+      <th class="py-2 px-2 font-medium text-center">Solved in 32</th>
+      <th class="py-2 pl-2 font-medium text-right">Paired McNemar</th>
+    </tr>
+  </thead>
+  <tbody style="background:color-mix(in srgb, var(--dg-accent) 7%, transparent);">
+    <tr style="border-top:1px solid var(--border-color); border-bottom:1px solid var(--border-color);">
+      <td colspan="6" class="py-1.5 px-2 text-xs uppercase tracking-wider font-semibold" style="color:var(--dg-accent);">Round 5 — Synthetic Data &amp; GRPO</td>
+    </tr>
+    <tr><td class="py-1.5 pr-3 pl-2">TinyGSM SFT (1M, 3e-4)</td><td class="px-2 text-right font-mono">42.68%</td><td class="px-2 text-center font-mono">[40.0, 45.4]</td><td class="px-2 text-center font-mono text-xs">47.92 / 51.10 / 52.24</td><td class="px-2 text-center font-mono">81.3%</td><td class="pl-2 text-right">—</td></tr>
+    <tr><td class="py-1.5 pr-3 pl-2">TinyGSM SFT (2M, 1e-4)</td><td class="px-2 text-right font-mono">43.29%</td><td class="px-2 text-center font-mono">[40.6, 46.0]</td><td class="px-2 text-center font-mono text-xs">47.08 / 49.58 / 51.63</td><td class="px-2 text-center font-mono">80.4%</td><td class="pl-2 text-right font-mono text-xs">115 / 107 (p = 0.64 vs. 1M)</td></tr>
+    <tr><td class="py-1.5 pr-3 pl-2">1M + GRPO (3e-6)</td><td class="px-2 text-right font-mono">48.82%</td><td class="px-2 text-center font-mono">[46.1, 51.5]</td><td class="px-2 text-center font-mono text-xs">52.99 / 53.68 / 54.28</td><td class="px-2 text-center font-mono">79.6%</td><td class="pl-2 text-right font-mono text-xs">150 / 69 (p &lt; 0.001 vs. 1M)</td></tr>
+    <tr><td class="py-1.5 pr-3 pl-2">1M + GRPO (1e-5)</td><td class="px-2 text-right font-mono">51.10%</td><td class="px-2 text-center font-mono">[48.4, 53.8]</td><td class="px-2 text-center font-mono text-xs">53.98 / 54.51 / 55.34</td><td class="px-2 text-center font-mono">76.6%</td><td class="pl-2 text-right font-mono text-xs">183 / 72 (p &lt; 0.001 vs. 1M)</td></tr>
+    <tr><td class="py-1.5 pr-3 pl-2">1M + GRPO (3e-5)</td><td class="px-2 text-right font-mono">52.08%</td><td class="px-2 text-center font-mono">[49.4, 54.8]</td><td class="px-2 text-center font-mono text-xs">53.90 / 55.12 / 54.74</td><td class="px-2 text-center font-mono">73.8%</td><td class="pl-2 text-right font-mono text-xs">201 / 77 (p &lt; 0.001 vs. 1M)</td></tr>
+    <tr><td class="py-1.5 pr-3 pl-2">TinyGSM SFT (9.7M)</td><td class="px-2 text-right font-mono">61.33%</td><td class="px-2 text-center font-mono">[58.7, 63.9]</td><td class="px-2 text-center font-mono text-xs">68.61 / 70.43 / 70.96</td><td class="px-2 text-center font-mono">90.4%</td><td class="pl-2 text-right font-mono text-xs">217 / 95 (p = 4e-12 vs. 1M+3e-5)</td></tr>
+    <tr><td class="py-1.5 pr-3 pl-2">9.7M + GRPO (1e-5)</td><td class="px-2 text-right font-mono">68.61%</td><td class="px-2 text-center font-mono">[66.1, 71.1]</td><td class="px-2 text-center font-mono text-xs">71.19 / 72.48 / 72.40</td><td class="px-2 text-center font-mono">86.1%</td><td class="pl-2 text-right font-mono text-xs">154 / 58 (p = 3e-11 vs. 9.7M)</td></tr>
+    <tr style="font-weight:700;"><td class="py-1.5 pr-3 pl-2">9.7M + GRPO (3e-5)</td><td class="px-2 text-right font-mono">69.90%</td><td class="px-2 text-center font-mono">[67.4, 72.3]</td><td class="px-2 text-center font-mono text-xs">71.34 / 71.34 / 71.72</td><td class="px-2 text-center font-mono">82.8%</td><td class="pl-2 text-right font-mono text-xs">173 / 60 (p = 7e-14 vs. 9.7M; tie p = 0.16 vs. 1e-5)</td></tr>
+  </tbody>
+  <tbody style="background:var(--bg-surface); border-bottom:2px solid var(--border-color);">
+    <tr style="border-top:1.5px solid var(--border-color); border-bottom:1px solid var(--border-color);">
+      <td colspan="6" class="py-1.5 px-2 text-xs uppercase tracking-wider font-semibold" style="color:var(--text-muted);">Round 6 — Expanded TinyGSM GRPO Pool (GSM8K laptop; transfer in §7)</td>
+    </tr>
+    <tr><td class="py-1.5 pr-3 pl-2">9.7M + Mixed GRPO (1e-5)</td><td class="px-2 text-right font-mono">69.37%</td><td class="px-2 text-center font-mono">[66.8, 71.8]</td><td class="px-2 text-center font-mono text-xs">70.66 / 71.65 / 71.57</td><td class="px-2 text-center font-mono">84.99%</td><td class="pl-2 text-right font-mono text-xs">64 / 68 (p = 0.79 vs. 9.7M+3e-5)</td></tr>
+    <tr style="font-weight:700;"><td class="py-1.5 pr-3 pl-2">9.7M + Mixed GRPO (3e-5)</td><td class="px-2 text-right font-mono">69.67%</td><td class="px-2 text-center font-mono">[67.1, 72.1]</td><td class="px-2 text-center font-mono text-xs">71.42 / 71.42 / 71.80</td><td class="px-2 text-center font-mono">82.64%</td><td class="pl-2 text-right font-mono text-xs">73 / 73 (p = 1.00 vs. 9.7M+3e-5)</td></tr>
+  </tbody>
+</table>
+</div>
+
+---
+
+## 9. Drawbacks: General Reasoning Degrades
+
+Pushing a 135M model hard on math came with a clear cost: **general-purpose reasoning fell sharply as math training scaled up**. We evaluated the checkpoints with zero-shot multiple choice (length-adjusted log-likelihood) on `ARC-Easy`, `ARC-Challenge`, and **HellaSwag's validation set**—where random guessing is **~25%**:
+
+<Figure number="12" caption="GSM8K test accuracy (top-left) contrasted against zero-shot length-adjusted multiple-choice scores on ARC-Easy, ARC-Challenge, and HellaSwag's validation set (~25% random chance). Vertical whiskers show the min–max range for grouped runs.">
+  <SmolForgettingChart />
+</Figure>
+
+Even **Rounds 1–4** already lost roughly **10 points on `ARC-Easy`** (partly from length adjustment; without it, the drop is mostly **5–8 points**). With TinyGSM, almost all of the remaining drop happens during **single-domain SFT**: going from Base to `TinyGSM SFT (9.7M)` (`56,351` gradient steps over `9.7M` examples) cost **`-25.0 pts` on ARC-Easy**, **`-7.2 pts` on ARC-Challenge** (pushing the `9.7M` program models **below random guessing**), and **`-13.2 pts` on HellaSwag**. Adding GRPO afterward shifted those scores further by up to **`~2.5 pts`** (in the `1M` runs), but SFT did most of the damage—turning a small generalist into a math specialist.
+
+---
+
+## Takeaways & Caveats
+
+1. **Data and format beat size.** The `~12%` plateau was a `6,469`-question ceiling; `9.74M` TinyGSM Python programs jumped SFT to `61.33%` before any RL.
+2. **Offload arithmetic first.** Inline calculators (R1–4) and Python execution (R5–6) let a 135M model focus on structure instead of calculation.
+3. **Signal density beats reward shaping.** Shaped rewards got gamed; filtering to `1..6/8` or `1..7/8` prompts gave `+3.0 pts` over the best earlier run, and `+6` to `+9 pts` once SFT was strong.
+4. **GRPO sharpens greedy, not pass@32.** On `9.7M` SFT, greedy rose `+7.3 / +8.6 pts` while `Solved in 32` fell (`90.4% → 82.8%`).
+5. **Dev sets lie.** `1,000` dev questions are noisy and leaked through TinyGSM overlap (`+8.7 pts` above test). Treat test as the real score.
+6. **Single-dataset GRPO teaches habits.** GSM8K-only GRPO hurt 1-step SVAMP distractors (`63.0% → 57.0%`); mixing TinyGSM fixed it (`82.0%` SVAMP, `80.1%` ASDiv).
+
+---
+
+## Code and Models
+
+- **Model weights:** `9.7M + GRPO (3e-5)` is on [Hugging Face](https://huggingface.co/Yash03813/SmolLM2-135M-GSM8K). We picked it for the highest GSM8K test score (3 questions ahead of Mixed GRPO), so read `69.90%` as slightly optimistic. `9.7M + Mixed GRPO (3e-5)` generalizes better on SVAMP and ASDiv.
+- **Code:** Inference, SFT, DPO, GRPO, and evaluation are on [GitHub](https://github.com/Yash-Kumar-tech/SmolLM2-135M-GSM8K).
+- **Demo:** Try the model in your browser at [yash-kumar-tech.github.io/SmolLM2-135M-GSM8K](https://yash-kumar-tech.github.io/SmolLM2-135M-GSM8K/).

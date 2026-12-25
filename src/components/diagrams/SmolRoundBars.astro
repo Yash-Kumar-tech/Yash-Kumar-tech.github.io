@@ -1,0 +1,69 @@
+---
+/** Reusable compact horizontal bar chart for individual round test-set comparisons. */
+import { C } from './chartColors';
+export interface Row {
+  label: string;
+  acc: number;
+  lo: number;
+  hi: number;
+  note?: string;
+  tone?: 'best' | 'accent' | 'violet' | 'teal' | 'sky' | 'amber' | 'ref' | 'muted';
+}
+interface Props {
+  title: string;
+  ariaLabel: string;
+  rows: Row[];
+  maxPct: number;
+  ticks: number[];
+  refVal?: number;
+  refLabel?: string;
+}
+const { title, ariaLabel, rows, maxPct, ticks, refVal, refLabel } = Astro.props;
+const toneMap: Record<NonNullable<Row['tone']>, string> = {
+  best: C.accentStrong,
+  accent: C.accent,
+  violet: C.violet,
+  teal: C.teal,
+  sky: C.sky,
+  amber: C.amber,
+  ref: C.muted,
+  muted: C.muted2,
+};
+const X0 = 212;
+const PLOT_W = 460;
+const x = (p: number) => X0 + (p / maxPct) * PLOT_W;
+const Y = (i: number) => 42 + i * 31;
+const bottom = Y(rows.length - 1) + 30;
+---
+<svg class="dg" viewBox={`0 0 900 ${bottom + 46}`} role="img" aria-label={ariaLabel} xmlns="http://www.w3.org/2000/svg">
+  <title>{title}</title>
+  <text class="dg-t dg-bold" style="font-size:14px" x={X0 + PLOT_W / 2} y="22" text-anchor="middle">{title}</text>
+  {ticks.map((t) => (
+    <g>
+      <line x1={x(t)} y1="34" x2={x(t)} y2={bottom} style="stroke:var(--dg-faint)" stroke-dasharray="3 3"></line>
+      <text class="dg-t dg-t-sm dg-t-muted" x={x(t)} y={bottom + 17} text-anchor="middle">{t}%</text>
+    </g>
+  ))}
+  {refVal !== undefined && (
+    <g>
+      <line x1={x(refVal)} y1="34" x2={x(refVal)} y2={bottom} style="stroke:var(--dg-muted)" stroke-dasharray="5 4"></line>
+      {refLabel && <text class="dg-t dg-t-sm dg-t-muted" x={x(refVal) + 4} y={bottom + 34} text-anchor="start">{refLabel}</text>}
+    </g>
+  )}
+  {rows.map((r) => {
+    const color = toneMap[r.tone ?? 'sky'];
+    const i = rows.indexOf(r);
+    return (
+      <g>
+        <text class={`dg-t ${r.tone === 'best' ? 'dg-bold' : ''}`} style="font-size:13.5px" x={X0 - 10} y={Y(i) + 17} text-anchor="end">{r.label}</text>
+        <rect x={X0} y={Y(i) + 3} width={Math.max(1.5, x(r.acc) - X0)} height="20" rx="3" style={`fill:${color}`}></rect>
+        <path class="dg-line dg-thin" d={`M ${x(r.lo)},${Y(i) + 13} H ${x(r.hi)} M ${x(r.lo)},${Y(i) + 7.5} v 11 M ${x(r.hi)},${Y(i) + 7.5} v 11`}></path>
+        <text class="dg-t" style="font-size:13.5px;paint-order:stroke;stroke:var(--dg-bg);stroke-width:4px;stroke-linejoin:round" x={x(r.hi) + 8} y={Y(i) + 17}>
+          <tspan class={r.tone === 'best' ? 'dg-bold' : ''}>{r.acc.toFixed(2)}%</tspan>{r.note && <tspan class="dg-t-muted" dx="5" style="font-size:12px">({r.note})</tspan>}
+        </text>
+      </g>
+    );
+  })}
+  <line class="dg-line-muted" x1={X0} y1="34" x2={X0} y2={bottom}></line>
+  <text class="dg-t dg-bold" style="font-size:13px" x={X0 + PLOT_W / 2} y={bottom + 36} text-anchor="middle">Exact-match test accuracy (%, greedy)</text>
+</svg>

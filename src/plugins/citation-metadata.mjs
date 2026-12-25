@@ -9,6 +9,46 @@ import { fileURLToPath } from 'node:url';
 
 const CITATIONS_DIR = fileURLToPath(new URL('../citations', import.meta.url));
 
+function decodeLatex(str) {
+  if (!str) return '';
+  const ACCENT_MAP = {
+    "'": { a:'á', e:'é', i:'í', o:'ó', u:'ú', y:'ý', c:'ć', n:'ń', s:'ś', z:'ź',
+           A:'Á', E:'É', I:'Í', O:'Ó', U:'Ú', Y:'Ý', C:'Ć', N:'Ń', S:'Ś', Z:'Ź' },
+    '`': { a:'à', e:'è', i:'ì', o:'ò', u:'ù',
+           A:'À', E:'È', I:'Ì', O:'Ò', U:'Ù' },
+    '^': { a:'â', e:'ê', i:'î', o:'ô', u:'û',
+           A:'Â', E:'Ê', I:'Î', O:'Ô', U:'Û' },
+    '"': { a:'ä', e:'ë', i:'ï', o:'ö', u:'ü', y:'ÿ',
+           A:'Ä', E:'Ë', I:'Ï', O:'Ö', U:'Ü', Y:'Ÿ' },
+    '~': { a:'ã', n:'ñ', o:'õ',
+           A:'Ã', N:'Ñ', O:'Õ' },
+    'c': { c:'ç', C:'Ç', s:'ş', S:'Ş', t:'ţ', T:'Ţ' },
+    'v': { c:'č', r:'ř', s:'š', z:'ž',
+           C:'Č', R:'Ř', S:'Š', Z:'Ž' },
+    '=': { a:'ā', e:'ē', i:'ī', o:'ō', u:'ū',
+           A:'Ā', E:'Ē', I:'Ī', O:'Ō', U:'Ū' },
+    'r': { a:'å', A:'Å' },
+    'u': { a:'ă', g:'ğ', A:'Ă', G:'Ğ' },
+    'H': { o:'ő', u:'ű', O:'Ő', U:'Ű' },
+    '.': { z:'ż', Z:'Ż' },
+  };
+
+  return str
+    .replace(/\{\\(['`^"~=.cvruH])\s*\{?([A-Za-z])\}?\}/g, (m, acc, ch) => ACCENT_MAP[acc]?.[ch] ?? m)
+    .replace(/\\(['`^"~=.cvruH])\{([A-Za-z])\}/g, (m, acc, ch) => ACCENT_MAP[acc]?.[ch] ?? m)
+    .replace(/\\(['`^"~=])([A-Za-z])/g, (m, acc, ch) => ACCENT_MAP[acc]?.[ch] ?? m)
+    .replace(/\{\\ss\}|\\ss\b/g, 'ß')
+    .replace(/\{\\o\}|\\o\b/g, 'ø')
+    .replace(/\{\\O\}|\\O\b/g, 'Ø')
+    .replace(/\{\\l\}|\\l\b/g, 'ł')
+    .replace(/\{\\L\}|\\L\b/g, 'Ł')
+    .replace(/\{\\ae\}|\\ae\b/g, 'æ')
+    .replace(/\{\\AE\}|\\AE\b/g, 'Æ')
+    .replace(/\{\\oe\}|\\oe\b/g, 'œ')
+    .replace(/\{\\OE\}|\\OE\b/g, 'Œ')
+    .replace(/\\([&%_#])/g, '$1');
+}
+
 function stripOuterDelimiters(val) {
   let s = val.trim();
   while (
@@ -17,7 +57,7 @@ function stripOuterDelimiters(val) {
   ) {
     s = s.slice(1, -1).trim();
   }
-  return s.replace(/--/g, '–').replace(/\s+/g, ' ');
+  return decodeLatex(s).replace(/--/g, '–').replace(/\s+/g, ' ');
 }
 
 function formatAuthors(rawAuthor) {
